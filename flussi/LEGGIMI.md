@@ -18,18 +18,31 @@ dove andare. Chiude il buco prima della scheda per l'agente (14) e del preventiv
    5 km da Pane Quotidiano: negozi, bar e ristoranti, farmacie, artigiani;
 2. toglie le catene (marchio sulla mappa o nome noto), le categorie dove MyCity non entra (elettronica, auto,
    usato, scommesse, supermercati…), i chiusi, i doppioni, i negozi già su MyCity (sola lettura sul database) e
-   le attività già proposte (la tabella «Attività da visitare»). Toglie anche forni e panetterie, contati a parte:
+   le attività già proposte (la tabella «Attività da visitare», più quelle che sulla mappa del sito sono proposte,
+   prese da un agente o con uno stato). Toglie anche forni e panetterie, contati a parte:
    finché Pane Quotidiano è l'unico negozio vero sono suoi concorrenti (Nicola, 28/11/2026). La pasticceria resta;
 3. dà un punteggio: prima il fresco vicino al forno, poi regali, cura della persona, bar e ristoranti,
    artigiani, altri negozi; punti in più a chi sulla mappa non ha sito o social e a chi ha un telefono;
 4. sulle prime 30 chiede il dossier all'AD (90 · Chiedi all'AD), a giri di 10 uno dopo l'altro (tre nodi in fila: il 90 aspetta la routine, e chiamate in parallelo perdono le risposte): chi è, cosa vende, cosa ci
    guadagna lui, come convincerlo, cosa proporgli. Con 30 in una sola richiesta l'AD non cercava sul web e i
    dossier tornavano vuoti (28/11/2026). Un giro fallito lascia senza dossier solo le sue 10, e il messaggio lo dice;
-5. manda la lista a Nicola su Telegram e scrive una riga per attività nella tabella, con stato `da_visitare`.
+5. manda la lista a Nicola su Telegram e scrive una riga per attività nella tabella, con stato `da_visitare`;
+6. manda tutta la fila, con le posizioni, alla mappa dei clienti del sito (sotto).
 
-Dopo la visita, nella tabella si scrive lo stato: `visitata`, `si`, `no` o `iscritta`. Un'attività che non si
-visita più (per esempio un forno) ha lo stato `esclusa`, col motivo in `esito`: non conta fra le visitate. Il lunedì
-dopo il messaggio porta il conto: proposte, visitate, sì, iscritte, escluse. **Non si cancella niente.**
+**La mappa del sito (dal 29/11/2026).** Lo stato vive sul sito, pagina `www.mycity-marketplace.com/agente/clienti`
+(migrazione `999i` e porta `/api/agenzia/clienti-da-visitare` del repo del sito; contratto in
+`docs/agenti/mappa-clienti.md` di quel repo). Il lunedì il nodo «Leggi gli stati dal sito» (GET) rilegge chi è
+proposto, preso da un agente o visitato, e il conto del messaggio viene da lì. Alla fine «Fila per il sito» e «Manda
+la fila al sito» (POST) mandano tutta la fila (il dossier solo sulle prime 30) più le già proposte, con la loro
+settimana e lo stato scritto nella tabella: entra nel sito solo la prima volta. Prenotazioni e stati non partono mai
+da qui. La credenziale è una Header Auth `MyCity · clienti da visitare`, intestazione `x-mycity-segreto`, con lo
+stesso valore di `N8N_CLIENTI_DA_VISITARE_SEGRETO` su Vercel. **Se il sito non risponde** il flusso usa la tabella
+come prima e il messaggio lo scrive in corsivo: Telegram e la tabella non dipendono dal sito.
+
+Dopo la visita lo stato si segna sulla mappa del sito: `visitata`, `si`, `no` o `iscritta`. La tabella resta
+l'archivio delle settimane: lo stato scritto lì conta solo la prima volta che un'attività arriva al sito. Un'attività
+che non si visita più (per esempio un forno) ha lo stato `esclusa`: non conta fra le visitate. Il lunedì dopo il
+messaggio porta il conto: proposte, prese, visitate, sì, iscritte, escluse. **Non si cancella niente.**
 
 **Mai.** Il flusso non scrive alle attività: nessun WhatsApp, email o SMS. Il primo contatto lo fa una persona,
 di persona o al telefono (art. 130 del Codice privacy; regole di WhatsApp; CONTESTO_BUSINESS §4.8). Il controllo
@@ -38,15 +51,18 @@ di persona o al telefono (art. 130 del Codice privacy; regole di WhatsApp; CONTE
 **Le scorciatoie evitate.** Mappa che non risponde = «non letta», mai «zero attività»; ogni elemento della mappa
 finisce in un conto (anche chi non ha nome); il tetto dei 64 KB della routine si misura in byte.
 
-**Nel Config** (si cambia ricostruendo): centro e raggio, quante a settimana (di serie 30, il massimo: Nicola, 28/11/2026),
+**Nel Config** (si cambia ricostruendo): l'indirizzo del sito (`SITO_URL`), centro e raggio, quante a settimana (di serie 30, il massimo: Nicola, 28/11/2026),
 quante per giro dell'AD (`DOSSIER_PER_GIRO`, di serie 10), se togliere i forni (`ESCLUDI_FORNI`, di serie `true`; `false` li rimette),
 l'indirizzo di Overpass e il listino che l'AD usa nel dossier (copiato dal registro dei fatti di ad-mycity:
 `sdg.abbonamenti`, `sdg.pagamento`, `pricing.commissione`).
 
 ```bash
-N8N_API_KEY=… node flussi/16-attivita-da-visitare/costruisci.mjs --manda          # spento, in prova
-N8N_API_KEY=… node flussi/16-attivita-da-visitare/costruisci.mjs --manda --vero   # manda e scrive
+N8N_API_KEY=… node flussi/16-attivita-da-visitare/costruisci.mjs --manda --segreto-sito <id>          # spento, in prova
+N8N_API_KEY=… node flussi/16-attivita-da-visitare/costruisci.mjs --manda --vero --segreto-sito <id>   # manda e scrive
 ```
+
+`--segreto-sito` è l'id della credenziale «MyCity · clienti da visitare» su n8n. Basta la prima volta: dopo si
+riprende dal 16 già caricato. Senza credenziale `--manda` si ferma.
 
 La tabella si chiama «Attività da visitare» (id nel programma). Le prove: `test/16-attivita-da-visitare.test.mjs`.
 
