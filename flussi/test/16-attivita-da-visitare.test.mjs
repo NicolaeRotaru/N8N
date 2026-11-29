@@ -708,11 +708,11 @@ test('mappa del sito: le candidate portano lat e lon; «tutte» è la fila inter
 });
 
 test('mappa del sito: le già proposte escono in gia_proposte con la posizione, la settimana e lo stato della tabella', async () => {
-  const [{ json: r }] = await fila({ proposte: proposte([{ osm: 'node/9', nome: 'Enoteca Già Proposta', settimana: '2026-11-23', stato: 'visitata' }, { osm: 'node/999', stato: 'si' }]) });
+  const [{ json: r }] = await fila({ proposte: proposte([{ osm: 'node/9', nome: 'Enoteca Già Proposta', settimana: '2026-11-23', stato: 'visitata', dossier: 'Il dossier di giovedì' }, { osm: 'node/999', stato: 'si' }]) });
   assert.ok(!r.fila.some((a) => a.osm === 'node/9'));
   assert.equal(r.gia_proposte.length, 1);
   const g = r.gia_proposte[0];
-  assert.deepEqual([g.osm, g.nome, g.tipo, g.lat, g.lon, g.settimana, g.stato], ['node/9', 'Enoteca Già Proposta', 'enoteca', C.lat + 4 / 1000, C.lon, '2026-11-23', 'visitata']);
+  assert.deepEqual([g.osm, g.nome, g.tipo, g.lat, g.lon, g.settimana, g.stato, g.dossier], ['node/9', 'Enoteca Già Proposta', 'enoteca', C.lat + 4 / 1000, C.lon, '2026-11-23', 'visitata', 'Il dossier di giovedì']);
   assert.ok(g.mappa.startsWith('https://www.google.com/maps/'));
   assert.equal(typeof g.punteggio, 'number');
   assert.equal(typeof g.distanza_m, 'number');
@@ -737,7 +737,9 @@ test('mappa del sito: «Fila per il sito» manda tutte più le già proposte, co
   assert.ok(FILA_SITO, 'manca codice/fila-sito.js');
   const el = Array.from({ length: 35 }, (_, i) => nodo(100 + i, { name: `Bottega Numero ${i}`, shop: 'deli' }, 0.5 * (i + 1))); // 55 m l'una dall'altra
   el.push(nodo(9, { name: 'Enoteca Già Proposta', shop: 'wine' }, 30));
-  const [{ json: f }] = await fila({ mappa: mappa(el), proposte: proposte([{ osm: 'node/9', settimana: '2026-11-23', stato: 'Visitata' }]) });
+  // 29/11: la già proposta porta il dossier scritto giovedì nella tabella. Nicola: «hai già fatto l'analisi, come mai non
+  // l'hai inserita?» — l'analisi già fatta deve arrivare sulla mappa, non restare solo nella tabella di n8n.
+  const [{ json: f }] = await fila({ mappa: mappa(el), proposte: proposte([{ osm: 'node/9', settimana: '2026-11-23', stato: 'Visitata', dossier: 'Dossier di giovedì: chiedere di Marco' }]) });
   assert.deepEqual([f.fila.length, f.tutte.length, f.gia_proposte.length], [30, 35, 1]);
   const m = [{ json: { settimana: '2026-11-30' } }];
   const righe = await eseguiCodice(RIGHE, { nodi: { Config: cfg(), 'Metti in fila': [{ json: f }], 'Componi i messaggi': m, 'Chiedi all’AD i dossier': ad(f) } });
@@ -761,12 +763,12 @@ test('mappa del sito: «Fila per il sito» manda tutte più le già proposte, co
       assert.ok(a.dossier.length > 0);
       assert.equal(a.dossier, dossierRiga[a.osm], `${a.osm}: lo stesso testo della tabella`);
     } else if (a.osm === 'node/9') {
-      assert.deepEqual([a.settimana, a.stato_tabella, a.dossier], ['2026-11-23', 'Visitata', ''], 'già proposta: la sua settimana e lo stato della tabella n8n');
+      assert.deepEqual([a.settimana, a.stato_tabella, a.dossier], ['2026-11-23', 'Visitata', 'Dossier di giovedì: chiedere di Marco'], 'già proposta: la sua settimana, lo stato e il dossier della tabella n8n');
     } else {
       assert.deepEqual([a.settimana, a.dossier], [null, ''], `${a.osm}: oltre le prime 30, niente settimana né dossier`);
     }
   }
-  assert.equal(attivita.filter((a) => a.dossier).length, 30, 'il dossier solo sulle prime 30');
+  assert.equal(attivita.filter((a) => a.dossier).length, 31, 'il dossier nuovo solo sulle prime 30, più quello già scritto della già proposta');
   assert.ok(Buffer.byteLength(JSON.stringify(out[0].json.corpo), 'utf8') < 2 * 1024 * 1024, 'sotto il tetto di 2 MB del sito');
 });
 

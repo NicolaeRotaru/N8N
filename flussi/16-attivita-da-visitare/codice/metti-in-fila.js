@@ -195,7 +195,7 @@ for (const e of inOrdine) {
     conti.gia_proposte++;
     // Con la settimana e lo stato della sua riga nella tabella n8n (lo stato entra nel sito solo la prima volta).
     // I forni no: escono dalla fila del sito al giro dopo (Nicola, 28/11).
-    if (!forno) { const riga = ultimaRiga.get(osm) || (dalNome && dalNome.riga) || {}; giaProposte.push({ ...descrivi(e, t, nome, pos, m, seg, osm), settimana: riga.settimana || null, stato: String(riga.stato ?? '') }); }
+    if (!forno) { const riga = ultimaRiga.get(osm) || (dalNome && dalNome.riga) || {}; giaProposte.push({ ...descrivi(e, t, nome, pos, m, seg, osm), settimana: riga.settimana || null, stato: String(riga.stato ?? ''), dossier: String(riga.dossier ?? '') }); }
     continue;
   }
   if (forno) { conti.forni++; continue; }

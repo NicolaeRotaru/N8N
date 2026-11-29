@@ -5,7 +5,8 @@
 //  · le attività di «tutte»: le prime della settimana (oggi 30) con la settimana del messaggio e il dossier, lo stesso
 //    testo di «Righe per la tabella»; le altre senza settimana e senza dossier (il sito tiene quello di prima);
 //  · più le già proposte, con la loro settimana e lo stato scritto nella tabella n8n (stato_tabella): vale solo per
-//    un'attività che il sito non ha ancora.
+//    un'attività che il sito non ha ancora. E col dossier già scritto nella tabella (29/11, Nicola: «hai già fatto
+//    l'analisi, come mai non l'hai inserita?»): senza, le attività già analizzate arriverebbero sulla mappa vuote.
 // Solo in modalità vero e con la mappa letta. In prova, o se la mappa (o la tabella) non ha risposto, al sito non
 // parte niente: una fila vuota spegnerebbe la mappa, e il sito comunque la rifiuta.
 const cfg = $('Config').first().json;
@@ -28,7 +29,7 @@ const attivita = [
   ...(f.tutte || []).map((a) => (prime.has(String(a.osm))
     ? { ...campi(a), settimana: m.settimana, dossier: dossier.get(String(a.osm)) || '' }
     : { ...campi(a), settimana: null, dossier: '' })),
-  ...(f.gia_proposte || []).map((a) => ({ ...campi(a), settimana: a.settimana || null, dossier: '', stato_tabella: String(a.stato ?? '') })),
+  ...(f.gia_proposte || []).map((a) => ({ ...campi(a), settimana: a.settimana || null, dossier: String(a.dossier || ''), stato_tabella: String(a.stato ?? '') })),
 ];
 if (!attivita.length) return [];
 return [{ json: { corpo: { giro: new Date().toISOString(), attivita }, quante: attivita.length } }];
