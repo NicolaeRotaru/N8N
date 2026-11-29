@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
-import { costruisci, controlla, NOME_32, PERCORSO } from '../32-archivia-cliente/costruisci.mjs';
+import { costruisci, controlla, segretoDelWebhook, NOME_32, PERCORSO } from '../32-archivia-cliente/costruisci.mjs';
 
 const leggi = (nome) => readFileSync(new URL(`../32-archivia-cliente/codice/${nome}`, import.meta.url), 'utf8');
 const RICHIESTA = leggi('richiesta.js');
@@ -254,4 +254,13 @@ test('il flusso costruito: spento, in prova, nessuna cancellazione, segreto del 
   const conn = w.connections["Creo l'archivio?"].main;
   assert.equal(conn[1][0].node, 'So dove metterla?');
   assert.equal(w.connections['So dove metterla?'].main[0][0].node, 'Sposta la cartella');
+});
+
+test('COLLAUDO del 29/11 — il segreto è quello del webhook del 26, non il primo «Header Auth» del flusso', () => {
+  const w26 = { nodes: [
+    { name: 'Chiave delle fonti', type: 'n8n-nodes-base.httpRequest', credentials: { httpHeaderAuth: { id: 'k1', name: 'Chiave delle fonti' } } },
+    { name: 'Da MyCity', type: 'n8n-nodes-base.webhook', credentials: { httpHeaderAuth: { id: 's1', name: 'MyCity - Segreto nuovo cliente' } } },
+  ] };
+  assert.deepEqual(segretoDelWebhook(w26), { id: 's1', name: 'MyCity - Segreto nuovo cliente' });
+  assert.throws(() => segretoDelWebhook({ nodes: [w26.nodes[0]] }), /non indovino/);
 });

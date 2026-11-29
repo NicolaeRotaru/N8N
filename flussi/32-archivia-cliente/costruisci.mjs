@@ -171,6 +171,13 @@ export function costruisci({ telegram, sheets, drive, segreto, chatId, sheetId, 
   };
 }
 
+/** La credenziale del nodo webhook di un flusso (il segreto dell'indirizzo), mai un'altra dello stesso tipo. */
+export function segretoDelWebhook(w) {
+  const c = (w.nodes || []).find((n) => n.type === 'n8n-nodes-base.webhook')?.credentials?.httpHeaderAuth;
+  if (!c) throw new Error('Nel flusso 26 il webhook non ha la credenziale del segreto: non indovino quale usare.');
+  return c;
+}
+
 /** I problemi del flusso costruito (vuoto = a posto). */
 export function controlla(w) {
   const problemi = [];
@@ -216,7 +223,10 @@ async function principale(argv) {
     const gia = trovaFlusso(tutti, NOME_32);
     const modGia = gia ? (await api.leggiFlusso(gia.id)).nodes.find((n) => n.name === 'Config')?.parameters?.assignments?.assignments?.find((a) => a.name === 'MODALITA')?.value : undefined;
     pezzi = { sheetId: cfg.SHEET_ID, chatId: cfg.TELEGRAM_CHAT_ID, radice: cfg.CARTELLA_RADICE_CLIENTI,
-      telegram: cred('telegramApi'), sheets: cred('googleSheetsOAuth2Api'), drive: cred('googleDriveOAuth2Api'), segreto: cred('httpHeaderAuth'),
+      telegram: cred('telegramApi'), sheets: cred('googleSheetsOAuth2Api'), drive: cred('googleDriveOAuth2Api'),
+      // Il segreto è quello del WEBHOOK del 26, non il primo «Header Auth» del flusso: nel 26 ce ne sono altri
+      // (la scheda al sito, le chiavi delle fonti). Collaudo del 29/11.
+      segreto: segretoDelWebhook(w26),
       modalita: argv.includes('--vero') ? 'vero' : (modGia || 'prova') };
   }
   const w = costruisci(pezzi);
