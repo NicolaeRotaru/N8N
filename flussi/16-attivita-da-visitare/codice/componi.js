@@ -52,7 +52,14 @@ if (!f.letta) {
   const elenco = (c.stati_non_capiti || []).map((x) => `${esc(x.nome)} («${esc(x.stato)}»)`).join(', ');
   const escluse = st.esclusa ? ` · ${num(st.esclusa)} ${st.esclusa === 1 ? 'esclusa' : 'escluse'}, non si visitano` : '';
   const nonCapiti = st.non_capito ? ` · ${num(st.non_capito)} con uno stato che non capisco${elenco ? `: ${elenco}` : ''}. Nella tabella scrivi solo visitata, si, no o iscritta` : '';
-  const conto = c.proposte_finora ? `\nIl conto finora: ${num(c.proposte_finora - (st.esclusa || 0))} proposte · ${num((st.visitata || 0) + (st.si || 0) + (st.no || 0) + (st.iscritta || 0))} visitate · ${num((st.si || 0) + (st.iscritta || 0))} hanno detto sì · ${num(st.iscritta || 0)} iscritte${escluse}${nonCapiti}.` : '';
+  const contoTabella = c.proposte_finora ? `\nIl conto finora: ${num(c.proposte_finora - (st.esclusa || 0))} proposte · ${num((st.visitata || 0) + (st.si || 0) + (st.no || 0) + (st.iscritta || 0))} visitate · ${num((st.si || 0) + (st.iscritta || 0))} hanno detto sì · ${num(st.iscritta || 0)} iscritte${escluse}${nonCapiti}.` : '';
+  // Dal 29/11/2026 lo stato vive sulla mappa dei clienti del sito: il conto è il suo, tale e quale (data.conti del GET).
+  // Se il sito non ha risposto, o la sua mappa è ancora vuota, il conto viene dalla tabella n8n e il messaggio lo dice.
+  const contoSito = c.stati_dal_sito && (st.proposte || st.prese || st.visitate || st.escluse)
+    ? `\nIl conto finora, dalla mappa del sito: ${num(st.proposte)} proposte · ${num(st.prese)} prese da un agente · ${num(st.visitate)} visitate · ${num(st.si)} hanno detto sì · ${num(st.iscritte)} iscritte${st.escluse ? ` · ${num(st.escluse)} ${st.escluse === 1 ? 'esclusa' : 'escluse'}, non si visitano` : ''}.` : '';
+  const daTabella = c.stati_dal_sito === false
+    ? `\n<i>Il conto viene dalla tabella n8n: ${c.sito_vuoto ? 'sul sito la mappa è ancora vuota' : `il sito non ha risposto${c.sito_motivo ? ` (${esc(corto(c.sito_motivo, 80))})` : ''}`}.</i>` : '';
+  const conto = c.stati_dal_sito ? contoSito : `${contoTabella}${daTabella}`;
   blocchi.push(`${testa}\n\nSulla mappa ci sono ${num(c.letti)} attività entro ${metri(Number(cfg.RAGGIO_M))} da ${esc(cfg.CENTRO_NOME)}. Tolte ${fuori || 'nessuna'}, ne restano ${num(c.in_fila)} in fila. Queste sono le prime ${f.fila.length}.${c.negozi_mycity_letti ? '' : '\n<i>Il database di MyCity non ha risposto: qualcuna potrebbe essere già iscritta.</i>'}${conto}` +
     (conDossier && conDossierN < f.fila.length ? `\n<i>Senza il dossier dell’AD: ${f.fila.length - conDossierN} attività su ${f.fila.length}. L’AD ha scritto il dossier per le altre ${conDossierN}.${giriFalliti ? ` ${giriFalliti === 1 ? 'Un giro' : `${giriFalliti} giri`} su ${risposte.length} non ${giriFalliti === 1 ? 'è andato' : 'sono andati'}${erroriGiri.length ? `: ${esc(corto(erroriGiri.join(' · '), 200))}` : ''}.` : ''}</i>` : '') +
     (avvisiAD.length ? `\n<i>Avvisi dell’AD: ${esc(corto(avvisiAD.join(' · '), 600))}</i>` : '') +
@@ -82,7 +89,7 @@ if (!f.letta) {
     // Un blocco che non sta in un messaggio perde il dossier, mai un pezzo di tag.
     blocchi.push(b.length <= 3800 ? b : bloccoDi(a, i, false));
   });
-  blocchi.push('<i>Il primo contatto lo fa una persona, di persona o al telefono: niente messaggi automatici. Dopo la visita scrivi lo stato nella tabella «Attività da visitare» su n8n: visitata, si, no o iscritta.</i>');
+  blocchi.push('<i>Il primo contatto lo fa una persona, di persona o al telefono: niente messaggi automatici. Dopo la visita segna lo stato sulla mappa del sito, www.mycity-marketplace.com/agente/clienti: visitata, si, no o iscritta.</i>');
 }
 const messaggi = [];
 let corrente = '';

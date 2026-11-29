@@ -4,6 +4,9 @@
 // regali, cura della persona, bar e ristoranti, artigiani, altri negozi. Più punti a chi non ha sito o social
 // (è quello che MyCity può offrirgli) e a chi ha un telefono (si può chiamare per fissare la visita).
 // Mappa che non risponde = «non letta», mai «zero attività» (scorciatoie-note #10 e #11).
+// Dal 29/11/2026 legge anche gli stati dalla mappa dei clienti del sito (pagina /agente/clienti, migrazione 999i del
+// sito): chi un agente ha preso, visitato o escluso lì non torna in fila. Esce tutta la fila («tutte», con la
+// posizione) e le già proposte: le manda al sito «Fila per il sito». Se il sito non risponde si fa come prima.
 const cfg = $('Config').first().json;
 const LAT = Number(cfg.CENTRO_LAT), LON = Number(cfg.CENTRO_LON), RAGGIO = Number(cfg.RAGGIO_M);
 const QUANTE = Math.max(1, Math.min(30, Number(cfg.QUANTE_A_SETTIMANA) || 10));
@@ -33,7 +36,7 @@ try {
     if (j.remark && /error|timeout|runtime/i.test(j.remark)) { elementi = null; motivo = `la mappa si è fermata: ${String(j.remark).slice(0, 120)}`; }
   }
 } catch (e) { motivo = `risposta della mappa illeggibile (${String(e.message).slice(0, 80)})`; }
-if (!elementi) return [{ json: { letta: false, motivo, fila: [], conti: null } }];
+if (!elementi) return [{ json: { letta: false, motivo, fila: [], tutte: [], gia_proposte: [], conti: null } }];
 
 // ── le categorie: chi serviamo prima (CONTESTO_BUSINESS §3 e §6, registro strategia.segmenti-onboarding) ──
 const SEGMENTI = {
@@ -106,9 +109,9 @@ const taglia60 = (v) => Array.from(String(v ?? '')).slice(0, 60).join(''); // pe
 const ultimaRiga = new Map(); // osm → riga: una riga doppia (due avvii, una copia a mano) conta una volta sola
 // Se la mappa ridisegna il punto, l'identificativo cambia ma nome e indirizzo restano. Il nome da solo non basta:
 // «L'Arte della Pizza» o «Lavasecco» esistono in più vie, e sono negozi diversi (terzo collaudo, verifica della PR).
-const nomiProposti = new Map(); // chiave del nome → [{ via, civico }]
+const nomiProposti = new Map(); // chiave del nome → [{ via, civico, riga }]
 const viaCivico = (indirizzo) => { const m = String(indirizzo || '').trim().match(/^(.*?)(?:\s+(\d+\s*[a-z]?(?:\s*\/\s*\d+\s*[a-z]?)?))?$/i); return { via: norm(m ? m[1] : ''), civico: norm(m && m[2] ? m[2] : '').replace(/ /g, '') }; };
-const giaPropostaDalNome = (chiave, via, civico) => (nomiProposti.get(chiave) || []).some((p) => via && p.via && via === p.via && (!civico || !p.civico || civico === p.civico));
+const giaPropostaDalNome = (chiave, via, civico) => (nomiProposti.get(chiave) || []).find((p) => via && p.via && via === p.via && (!civico || !p.civico || civico === p.civico));
 for (const it of $('Leggi le attività già proposte').all()) {
   const j = it.json || {};
   if (j.error) { tabellaRotta = String(j.error.message || j.error).slice(0, 120); continue; }
@@ -116,7 +119,7 @@ for (const it of $('Leggi le attività già proposte').all()) {
     proposte.add(String(j.osm));
     ultimaRiga.set(String(j.osm), j);
     const n = chiaveNome(j.nome);
-    if (n.length >= 5 && !GENERICO.test(norm(j.nome))) nomiProposti.set(n, [...(nomiProposti.get(n) || []), viaCivico(j.indirizzo)]);
+    if (n.length >= 5 && !GENERICO.test(norm(j.nome))) nomiProposti.set(n, [...(nomiProposti.get(n) || []), { ...viaCivico(j.indirizzo), riga: j }]);
   }
 }
 for (const j of ultimaRiga.values()) {
@@ -125,11 +128,33 @@ for (const j of ultimaRiga.values()) {
   if (s === 'non_capito' && nonCapiti.length < 5) nonCapiti.push({ nome: taglia60(j.nome || j.osm), stato: taglia60(j.stato) });
 }
 // Tabella che non risponde: niente lista, se no le prime 10 tornerebbero in fila e si riscriverebbero (collaudo m7).
-if (tabellaRotta) return [{ json: { letta: false, motivo: `la tabella «Attività da visitare» non ha risposto (${tabellaRotta})`, fila: [], conti: null } }];
+if (tabellaRotta) return [{ json: { letta: false, motivo: `la tabella «Attività da visitare» non ha risposto (${tabellaRotta})`, fila: [], tutte: [], gia_proposte: [], conti: null } }];
 
-const conti = { letti: elementi.length, senza_nome: 0, senza_posizione: 0, chiuse: 0, catene: 0, categorie_escluse: 0, doppioni: 0, gia_su_mycity: 0, gia_proposte: 0, forni: 0, fuori_raggio: 0, in_fila: 0, per_segmento: {}, negozi_mycity_letti: suMyCity.size, proposte_finora: proposte.size, stati_finora: stati, stati_non_capiti: nonCapiti };
+// ── gli stati dal sito (GET /api/agenzia/clienti-da-visitare): l'unica fonte dello stato, dal 29/11/2026 ──
+// Già proposta = proposta in una settimana, presa da un agente, o con uno stato diverso da «da_visitare» (anche
+// «esclusa»). Si aggiungono alle proposte della tabella n8n, che restano: il primo lunedì il sito è ancora vuoto.
+// Sito che non risponde (segreto mancante = 503, sbagliato = 401, tempo scaduto): conto e proposte dalla tabella n8n,
+// come prima, e il messaggio lo dice. Telegram e la tabella non dipendono mai dal sito.
+let sitoLetto = null, sitoMotivo = '';
+try {
+  const r = $('Leggi gli stati dal sito').first().json || {};
+  let corpo = r.body !== undefined ? r.body : r.data;
+  if (typeof corpo === 'string') { try { corpo = JSON.parse(corpo); } catch { corpo = null; } }
+  if (r.error) sitoMotivo = Array.from(String(typeof r.error === 'string' ? r.error : (r.error.message || r.error.code || 'errore'))).slice(0, 80).join('');
+  else if (Number(r.statusCode) !== 200) sitoMotivo = r.statusCode ? `risposta ${r.statusCode}` : 'nessuna risposta';
+  else if (!corpo || corpo.ok !== true || !corpo.data || !Array.isArray(corpo.data.stati) || !corpo.data.conti) sitoMotivo = 'risposta senza gli stati';
+  else sitoLetto = corpo.data;
+} catch { sitoMotivo = 'nessuna risposta'; }
+const dalSito = new Set();
+if (sitoLetto) for (const s of sitoLetto.stati) if (s && s.osm && (s.proposta || s.presa || String(s.stato || 'da_visitare') !== 'da_visitare')) dalSito.add(String(s.osm));
+// Il primo lunedì la mappa del sito è vuota: il suo conto direbbe «0 proposte», ed è falso. Si conta con la tabella.
+const statiDalSito = Boolean(sitoLetto && sitoLetto.stati.length);
+
+const conti = { letti: elementi.length, senza_nome: 0, senza_posizione: 0, chiuse: 0, catene: 0, categorie_escluse: 0, doppioni: 0, gia_su_mycity: 0, gia_proposte: 0, forni: 0, fuori_raggio: 0, in_fila: 0, per_segmento: {}, negozi_mycity_letti: suMyCity.size, proposte_finora: proposte.size,
+  stati_finora: statiDalSito ? sitoLetto.conti : stati, stati_non_capiti: statiDalSito ? [] : nonCapiti, stati_dal_sito: statiDalSito, ...(statiDalSito ? {} : (sitoLetto ? { sito_vuoto: true } : { sito_motivo: sitoMotivo })) };
 const visti = []; // { chiave, pos, tipo } per togliere i doppioni (stesso negozio come punto e come edificio, o con due nomi)
 const candidate = [];
+const giaProposte = []; // le già proposte vanno al sito anche loro: se no la mappa le spegnerebbe (anche quelle prese da un agente)
 // I nomi che dicono solo il mestiere passano per ultimi: fra due doppioni resta «La Pecora Nera», non «Drogheria».
 const inOrdine = [...elementi].sort((a, b) => Number(GENERICO.test(norm(a.tags?.name || ''))) - Number(GENERICO.test(norm(b.tags?.name || ''))));
 for (const e of inOrdine) {
@@ -163,8 +188,27 @@ for (const e of inOrdine) {
   if (doppio) { conti.doppioni++; continue; }
   const osm = `${e.type}/${e.id}`;
   if (giaSuMyCity(nome)) { conti.gia_su_mycity++; continue; }
-  if (proposte.has(osm) || giaPropostaDalNome(chiave, norm(t['addr:street'] || ''), civico.replace(/ /g, ''))) { conti.gia_proposte++; continue; }
-  if (ESCLUDI_FORNI && eForno(t, nome)) { conti.forni++; continue; }
+  const forno = ESCLUDI_FORNI && eForno(t, nome);
+  const giaPerOsm = proposte.has(osm) || dalSito.has(osm);
+  const dalNome = giaPerOsm ? null : giaPropostaDalNome(chiave, norm(t['addr:street'] || ''), civico.replace(/ /g, ''));
+  if (giaPerOsm || dalNome) {
+    conti.gia_proposte++;
+    // Con la settimana e lo stato della sua riga nella tabella n8n (lo stato entra nel sito solo la prima volta).
+    // I forni no: escono dalla fila del sito al giro dopo (Nicola, 28/11).
+    if (!forno) { const riga = ultimaRiga.get(osm) || (dalNome && dalNome.riga) || {}; giaProposte.push({ ...descrivi(e, t, nome, pos, m, seg, osm), settimana: riga.settimana || null, stato: String(riga.stato ?? '') }); }
+    continue;
+  }
+  if (forno) { conti.forni++; continue; }
+  candidate.push(descrivi(e, t, nome, pos, m, seg, osm));
+  conti.per_segmento[SEGMENTI[seg].nome] = (conti.per_segmento[SEGMENTI[seg].nome] || 0) + 1;
+}
+candidate.sort((a, b) => b.punteggio - a.punteggio || a.distanza_m - b.distanza_m || a.nome.localeCompare(b.nome));
+conti.in_fila = candidate.length;
+return [{ json: { letta: true, motivo: '', fila: candidate.slice(0, QUANTE), tutte: candidate, gia_proposte: giaProposte, conti } }];
+
+// Un'attività come la vede chi la visita: tipo, perché, cosa proporre, punteggio, il link di Google Maps e la posizione.
+function descrivi(e, t, nome, pos, m, seg, osm) {
+  const shop = t.shop, amenity = t.amenity, craft = t.craft;
   const sito = String(t.website || t['contact:website'] || t.url || '').trim();
   const social = [t['contact:facebook'], t.facebook, t['contact:instagram'], t.instagram].filter(Boolean).map(String);
   const telefono = String(t.phone || t['contact:phone'] || t['contact:mobile'] || t.mobile || '').split(';')[0].trim();
@@ -179,14 +223,11 @@ for (const e of inOrdine) {
   if (!social.length) { punti += 10; perche.push('sulla mappa nessun social'); offerta.push('social'); }
   if (telefono) punti += 5; else perche.push('telefono da trovare');
   if (t.opening_hours) punti += 3;
-  candidate.push({
+  return {
     osm, nome, tipo: TIPI[shop || amenity] || TIPI[craft] || (craft ? `artigiano (${craft})` : (shop || amenity || 'attività')).replace(/_/g, ' '),
     segmento: SEGMENTI[seg].nome, indirizzo: via, telefono, sito, social: social.join(' '), distanza_m: m, punteggio: Math.round(punti * 10) / 10,
     perche: perche.join('; '), offerta: offerta.join(', '),
     mappa: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([nome, via, 'Piacenza'].filter(Boolean).join(', '))}`,
-  });
-  conti.per_segmento[SEGMENTI[seg].nome] = (conti.per_segmento[SEGMENTI[seg].nome] || 0) + 1;
+    lat: pos.lat, lon: pos.lon,
+  };
 }
-candidate.sort((a, b) => b.punteggio - a.punteggio || a.distanza_m - b.distanza_m || a.nome.localeCompare(b.nome));
-conti.in_fila = candidate.length;
-return [{ json: { letta: true, motivo: '', fila: candidate.slice(0, QUANTE), conti } }];

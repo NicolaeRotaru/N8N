@@ -14,6 +14,9 @@ const FILA = leggi('metti-in-fila.js');
 const LAVORO = leggi('prepara-lavoro.js');
 const COMPONI = leggi('componi.js');
 const RIGHE = leggi('righe-tabella.js');
+// Il ramo verso la mappa del sito (29/11/2026). Letto senza fermare la raccolta se manca: così sul codice vecchio
+// diventano rosse solo le prove nuove, non tutte.
+const FILA_SITO = (() => { try { return leggi('fila-sito.js'); } catch { return null; } })();
 
 const cfg = (extra = {}) => [{ json: { MODALITA: 'vero', ...CONFIG_16, ...extra } }];
 const C = { lat: CONFIG_16.CENTRO_LAT, lon: CONFIG_16.CENTRO_LON };
@@ -47,6 +50,8 @@ const fila = (extra = {}) => eseguiCodice(FILA, { nodi: {
   'Chiedi alla mappa': extra.mappa || mappa(ELEMENTI),
   'Leggi i negozi di MyCity': extra.negozi || negozi(['Pane Quotidiano', 'Casa Linda']),
   'Leggi le attività già proposte': extra.proposte || proposte([{ osm: 'node/9', stato: 'visitata' }, { osm: 'node/999', stato: 'si' }]),
+  // Senza `sito` il nodo «Leggi gli stati dal sito» non ha girato: «Metti in fila» deve fare come prima, con la tabella.
+  ...(extra.sito ? { 'Leggi gli stati dal sito': extra.sito } : {}),
 } });
 
 test('la domanda: raggio e centro dal Config, anche chi non ha nome; un Config storto si ferma', async () => {
@@ -557,7 +562,7 @@ test('un’attività non prende mai il dossier di un’altra col solo numero; il
 });
 
 test('il flusso: tre giri dell’AD in fila, uno alla volta (mai «each»); il Config ha DOSSIER_PER_GIRO e ESCLUDI_FORNI', () => {
-  const w = costruisci({ telegram: { id: 't', name: 'Telegram' }, chatId: '1', errorWorkflow: 'e', chiedi: 'c', marketplace: 'm' });
+  const w = costruisci({ telegram: { id: 't', name: 'Telegram' }, chatId: '1', errorWorkflow: 'e', chiedi: 'c', marketplace: 'm', segretoSito: 'cs' });
   assert.deepEqual(controlla(w), []);
   for (const nome of ['Chiedi all’AD i dossier', 'Chiedi all’AD · giro 2', 'Chiedi all’AD · giro 3']) {
     const n = w.nodes.find((x) => x.name === nome);
@@ -579,7 +584,7 @@ test('il flusso: tre giri dell’AD in fila, uno alla volta (mai «each»); il C
 });
 
 test('il flusso: controlli a posto, lunedì alle 7:10, tabella giusta, nessuna cancellazione, nessun canale verso le attività', () => {
-  const w = costruisci({ telegram: { id: 't', name: 'Telegram' }, chatId: '1', errorWorkflow: 'e', chiedi: 'c', marketplace: 'm' });
+  const w = costruisci({ telegram: { id: 't', name: 'Telegram' }, chatId: '1', errorWorkflow: 'e', chiedi: 'c', marketplace: 'm', segretoSito: 'cs' });
   assert.deepEqual(controlla(w), []);
   assert.equal(w.name, '16 · Attività da visitare');
   assert.equal(w.nodes.find((n) => n.type === 'n8n-nodes-base.scheduleTrigger').parameters.rule.interval[0].expression, '10 7 * * 1');
@@ -617,4 +622,217 @@ test('il dossier chiede le ricerche in modalità «extended» e il controllo dei
   const codice = readFileSync(new URL('../16-attivita-da-visitare/codice/prepara-lavoro.js', import.meta.url), 'utf8');
   assert.match(codice, /SEMPRE con WebSearch in modalità «extended», mai «standard»/);
   assert.match(codice, /«chiuso definitivamente» o «cessata attività», scrivilo qui per primo/);
+});
+
+// ── 29/11/2026 · La mappa dei clienti da visitare sul sito (pagina /agente/clienti, migrazione 999i del sito) ──
+// Il sito tiene prenotazioni e stati; il 16 li rilegge il lunedì prima di «Metti in fila» e gli manda tutta la fila.
+// Contratto: docs/agenti/mappa-clienti.md del repo del sito, «Cosa cambia nel flusso 16» e «Le prove da aggiungere».
+
+// La porta del sito (GET /api/agenzia/clienti-da-visitare) come la dà n8n: risposta completa, corpo già letto come JSON.
+const statiSito = (stati, conti) => [{ json: { statusCode: 200, statusMessage: 'OK', headers: { 'content-type': 'application/json' }, body: { ok: true, data: { stati, conti } } } }];
+const CONTI_SITO = { proposte: 12, prese: 3, visitate: 5, si: 2, iscritte: 1, no: 2, escluse: 1 };
+const testoDi = async (r) => (await eseguiCodice(COMPONI, { nodi: { Config: cfg(), 'Metti in fila': [{ json: r }], 'Prepara il lavoro': [{ json: {} }] } })).map((o) => o.json.messaggio).join('\n');
+
+test('mappa del sito: col sito che risponde, chi è preso o visitato sul sito non torna fra le prime 30, e il conto viene dal sito', async () => {
+  // node/1 (Macelleria Bersani) l'ha presa un agente; node/7 (Frutta & Verdura) è visitata; node/12 (Ottica Lontana) è
+  // già stata proposta; node/2 (Bar Sport) è sul sito ma libera e mai proposta: deve restare in fila.
+  const sito = statiSito([
+    { osm: 'node/1', proposta: false, presa: true, stato: 'da_visitare' },
+    { osm: 'node/7', proposta: false, presa: false, stato: 'visitata' },
+    { osm: 'node/12', proposta: true, presa: false, stato: 'da_visitare' },
+    { osm: 'node/2', proposta: false, presa: false, stato: 'da_visitare' },
+  ], CONTI_SITO);
+  const [{ json: r }] = await fila({ sito });
+  assert.equal(r.letta, true);
+  const osm = r.fila.map((a) => a.osm);
+  assert.ok(!osm.includes('node/1'), 'presa da un agente sul sito: non torna in fila');
+  assert.ok(!osm.includes('node/7'), 'visitata sul sito: non torna in fila');
+  assert.ok(!osm.includes('node/12'), 'già proposta secondo il sito: non torna in fila');
+  assert.deepEqual(osm, ['node/2'], 'libera e mai proposta: resta in fila');
+  assert.equal(r.conti.gia_proposte, 4, 'node/9 dalla tabella n8n, più le tre del sito');
+  assert.equal(r.conti.stati_dal_sito, true);
+  assert.deepEqual(r.conti.stati_finora, CONTI_SITO, 'il conto è quello del sito, tale e quale');
+  const msg = await testoDi(r);
+  assert.match(msg, /Il conto finora, dalla mappa del sito: 12 proposte · 3 prese da un agente · 5 visitate · 2 hanno detto sì · 1 iscritte · 1 esclusa, non si visitano\./);
+  assert.doesNotMatch(msg, /Il conto finora: /, 'un conto solo, quello del sito');
+  assert.doesNotMatch(msg, /il sito non ha risposto/);
+  assert.match(msg, /Dopo la visita segna lo stato sulla mappa del sito, www\.mycity-marketplace\.com\/agente\/clienti: visitata, si, no o iscritta\./);
+  assert.doesNotMatch(msg, /scrivi lo stato nella tabella/, 'lo stato non si scrive più a mano nella tabella n8n');
+});
+
+test('mappa del sito: col sito giù il conto viene dalla tabella n8n, e il messaggio lo dice', async () => {
+  const comePrima = (await fila())[0].json.fila.map((a) => a.osm);
+  for (const [come, sito] of [
+    ['503: segreto non messo su Vercel', [{ json: { statusCode: 503, body: { ok: false, error: { message: 'porta chiusa' } } } }]],
+    ['401: segreto sbagliato, risposta in HTML', [{ json: { statusCode: 401, body: '<html>no</html>' } }]],
+    ['tempo scaduto anche dopo 2 tentativi', [{ json: { error: { message: 'timeout of 20000ms exceeded' } } }]],
+    ['200 senza ok', [{ json: { statusCode: 200, body: { ok: false } } }]],
+    ['200 senza l’elenco degli stati', [{ json: { statusCode: 200, body: { ok: true, data: { conti: CONTI_SITO } } } }]],
+    ['nodo che non ha girato', undefined],
+  ]) {
+    const [{ json: r }] = await fila({ sito });
+    assert.equal(r.letta, true, `${come}: il sito giù non ferma la fila`);
+    assert.equal(r.conti.stati_dal_sito, false, come);
+    assert.deepEqual(r.conti.stati_finora, { visitata: 1, si: 1 }, `${come}: gli stati della tabella n8n, come prima`);
+    assert.deepEqual(r.fila.map((a) => a.osm), comePrima, `${come}: la stessa fila di prima`);
+    const msg = await testoDi(r);
+    assert.match(msg, /Il conto finora: 2 proposte · 2 visitate · 1 hanno detto sì · 0 iscritte/, come);
+    assert.match(msg, /<i>Il conto viene dalla tabella n8n: il sito non ha risposto[^<]*<\/i>/, come);
+    // Telegram e la tabella non dipendono dal sito: le righe partono lo stesso.
+    const righe = await eseguiCodice(RIGHE, { nodi: { Config: cfg(), 'Metti in fila': [{ json: r }], 'Componi i messaggi': [{ json: { settimana: '2026-11-30' } }] } });
+    assert.equal(righe.length, r.fila.length, `${come}: la tabella si scrive lo stesso`);
+  }
+  // Il primo lunedì la mappa del sito è vuota: il conto «0 proposte» sarebbe falso. Si usa la tabella, e lo si dice.
+  const [{ json: vuoto }] = await fila({ sito: statiSito([], { proposte: 0, prese: 0, visitate: 0, si: 0, iscritte: 0, no: 0, escluse: 0 }) });
+  assert.equal(vuoto.conti.stati_dal_sito, false);
+  assert.deepEqual(vuoto.conti.stati_finora, { visitata: 1, si: 1 });
+  const msgVuoto = await testoDi(vuoto);
+  assert.match(msgVuoto, /Il conto finora: 2 proposte/);
+  assert.match(msgVuoto, /<i>Il conto viene dalla tabella n8n: sul sito la mappa è ancora vuota\.<\/i>/);
+});
+
+test('mappa del sito: le candidate portano lat e lon; «tutte» è la fila intera, «fila» le prime della settimana', async () => {
+  const [{ json: r }] = await fila();
+  const m = r.fila.find((a) => a.osm === 'node/1');
+  assert.equal(m.lat, C.lat + 3 / 1000);
+  assert.equal(m.lon, C.lon);
+  assert.equal(r.tutte.length, r.conti.in_fila, 'tutta la fila, non solo le prime');
+  assert.ok(r.tutte.every((a) => Number.isFinite(a.lat) && Number.isFinite(a.lon)), 'ogni candidata ha la posizione');
+  // Un edificio della mappa (way) ha la posizione nel centro.
+  const [{ json: e }] = await fila({ mappa: mappa([nodo(50, { name: 'Gastronomia Edificio', shop: 'deli' }, 8, 'way')]) });
+  assert.deepEqual([e.tutte[0].osm, e.tutte[0].lat, e.tutte[0].lon], ['way/50', C.lat + 8 / 1000, C.lon]);
+  const [{ json: due }] = await fila({ cfg: { QUANTE_A_SETTIMANA: 2 } });
+  assert.equal(due.fila.length, 2);
+  assert.equal(due.tutte.length, 4);
+  assert.deepEqual(due.fila, due.tutte.slice(0, 2));
+});
+
+test('mappa del sito: le già proposte escono in gia_proposte con la posizione, la settimana e lo stato della tabella', async () => {
+  const [{ json: r }] = await fila({ proposte: proposte([{ osm: 'node/9', nome: 'Enoteca Già Proposta', settimana: '2026-11-23', stato: 'visitata' }, { osm: 'node/999', stato: 'si' }]) });
+  assert.ok(!r.fila.some((a) => a.osm === 'node/9'));
+  assert.equal(r.gia_proposte.length, 1);
+  const g = r.gia_proposte[0];
+  assert.deepEqual([g.osm, g.nome, g.tipo, g.lat, g.lon, g.settimana, g.stato], ['node/9', 'Enoteca Già Proposta', 'enoteca', C.lat + 4 / 1000, C.lon, '2026-11-23', 'visitata']);
+  assert.ok(g.mappa.startsWith('https://www.google.com/maps/'));
+  assert.equal(typeof g.punteggio, 'number');
+  assert.equal(typeof g.distanza_m, 'number');
+  // Presa sul sito ma mai scritta nella tabella: va al sito senza settimana, se no la mappa la spegnerebbe.
+  const [{ json: presa }] = await fila({ sito: statiSito([{ osm: 'node/1', proposta: false, presa: true, stato: 'da_visitare' }], CONTI_SITO) });
+  const p = presa.gia_proposte.find((a) => a.osm === 'node/1');
+  assert.ok(p, 'la presa sul sito resta sulla mappa');
+  assert.deepEqual([p.settimana, p.stato, p.lat], [null, '', C.lat + 3 / 1000]);
+  // Punto ridisegnato sulla mappa (identificativo nuovo, stesso nome e indirizzo): settimana e stato della riga vecchia.
+  const [{ json: ri }] = await fila({
+    mappa: mappa([nodo(60, { name: 'Enoteca Ridisegnata', shop: 'wine', 'addr:street': 'Via Verdi', 'addr:housenumber': '3' }, 6)]),
+    proposte: proposte([{ osm: 'node/59', nome: 'Enoteca Ridisegnata', indirizzo: 'Via Verdi 3', settimana: '2026-11-16', stato: 'si' }]),
+  });
+  assert.deepEqual(ri.gia_proposte.map((a) => [a.osm, a.settimana, a.stato]), [['node/60', '2026-11-16', 'si']]);
+  // Un forno già proposto non torna sulla mappa: i forni escono dalla fila (Nicola, 28/11), se nessuno ci ha lavorato.
+  const [{ json: forno }] = await fila({ mappa: mappa([nodo(70, { name: 'Forno Vecchio', shop: 'bakery' }, 6)]), proposte: proposte([{ osm: 'node/70', settimana: '2026-11-23', stato: '' }]) });
+  assert.equal(forno.conti.gia_proposte, 1);
+  assert.deepEqual(forno.gia_proposte, []);
+});
+
+test('mappa del sito: «Fila per il sito» manda tutte più le già proposte, col dossier solo sulle prime 30', async () => {
+  assert.ok(FILA_SITO, 'manca codice/fila-sito.js');
+  const el = Array.from({ length: 35 }, (_, i) => nodo(100 + i, { name: `Bottega Numero ${i}`, shop: 'deli' }, 0.5 * (i + 1))); // 55 m l'una dall'altra
+  el.push(nodo(9, { name: 'Enoteca Già Proposta', shop: 'wine' }, 30));
+  const [{ json: f }] = await fila({ mappa: mappa(el), proposte: proposte([{ osm: 'node/9', settimana: '2026-11-23', stato: 'Visitata' }]) });
+  assert.deepEqual([f.fila.length, f.tutte.length, f.gia_proposte.length], [30, 35, 1]);
+  const m = [{ json: { settimana: '2026-11-30' } }];
+  const righe = await eseguiCodice(RIGHE, { nodi: { Config: cfg(), 'Metti in fila': [{ json: f }], 'Componi i messaggi': m, 'Chiedi all’AD i dossier': ad(f) } });
+  const out = await eseguiCodice(FILA_SITO, { nodi: { Config: cfg(), 'Metti in fila': [{ json: f }], 'Componi i messaggi': m, 'Righe per la tabella': righe } });
+  assert.equal(out.length, 1, 'una chiamata sola, con tutta la fila');
+  const { giro, attivita } = out[0].json.corpo;
+  assert.equal(giro, new Date(giro).toISOString(), 'il giro è un istante ISO');
+  assert.ok(Math.abs(Date.parse(giro) - Date.now()) < 60000, 'il giro è adesso: il sito rifiuta un giro lontano più di un giorno');
+  assert.equal(attivita.length, 36, '35 in fila più 1 già proposta');
+  const prime = new Set(f.fila.map((a) => a.osm));
+  const dossierRiga = Object.fromEntries(righe.map((x) => [x.json.osm, x.json.dossier]));
+  for (const a of attivita) {
+    assert.match(a.osm, /^(node|way|relation)\/[0-9]{1,15}$/, 'la forma che il sito accetta');
+    assert.ok(a.nome);
+    assert.ok(Number.isFinite(a.lat) && Number.isFinite(a.lon), `${a.osm}: con la posizione`);
+    assert.ok(a.mappa.startsWith('https://www.google.com/maps/'), 'il sito tiene solo i link di Google Maps');
+    assert.equal(typeof a.distanza_m, 'number');
+    assert.equal(typeof a.punteggio, 'number');
+    if (prime.has(a.osm)) {
+      assert.equal(a.settimana, '2026-11-30', `${a.osm}: fra le prime 30, la settimana del messaggio`);
+      assert.ok(a.dossier.length > 0);
+      assert.equal(a.dossier, dossierRiga[a.osm], `${a.osm}: lo stesso testo della tabella`);
+    } else if (a.osm === 'node/9') {
+      assert.deepEqual([a.settimana, a.stato_tabella, a.dossier], ['2026-11-23', 'Visitata', ''], 'già proposta: la sua settimana e lo stato della tabella n8n');
+    } else {
+      assert.deepEqual([a.settimana, a.dossier], [null, ''], `${a.osm}: oltre le prime 30, niente settimana né dossier`);
+    }
+  }
+  assert.equal(attivita.filter((a) => a.dossier).length, 30, 'il dossier solo sulle prime 30');
+  assert.ok(Buffer.byteLength(JSON.stringify(out[0].json.corpo), 'utf8') < 2 * 1024 * 1024, 'sotto il tetto di 2 MB del sito');
+});
+
+test('mappa del sito: in prova o con la mappa non letta al sito non parte niente', async () => {
+  assert.ok(FILA_SITO, 'manca codice/fila-sito.js');
+  const f = await filaPronta();
+  const m = [{ json: { settimana: '2026-11-30' } }];
+  const manda = (config, mf) => eseguiCodice(FILA_SITO, { nodi: { Config: config, 'Metti in fila': [{ json: mf }], 'Componi i messaggi': m } });
+  assert.deepEqual(await manda(cfg({ MODALITA: 'prova' }), f), [], 'in prova al sito non parte niente');
+  const nonLetta = (await fila({ mappa: [{ json: { statusCode: 504, body: 'gateway timeout' } }] }))[0].json;
+  assert.equal(nonLetta.letta, false);
+  assert.deepEqual([nonLetta.tutte, nonLetta.gia_proposte], [[], []]);
+  assert.deepEqual(await manda(cfg(), nonLetta), [], 'mappa non letta: una fila vuota spegnerebbe la mappa del sito');
+  const tabellaRotta = (await fila({ proposte: [{ json: { error: { message: 'Data table not found' } } }] }))[0].json;
+  assert.deepEqual(await manda(cfg(), tabellaRotta), [], 'tabella che non risponde: niente al sito');
+  assert.deepEqual(await manda(cfg(), { letta: true, motivo: '', fila: [], tutte: [], gia_proposte: [], conti: {} }), [], 'niente da mandare: il sito rifiuterebbe una fila vuota');
+  // In vero e con la mappa letta parte, una volta sola.
+  assert.equal((await manda(cfg(), f)).length, 1);
+});
+
+test('il flusso: la porta del sito fra la tabella e «Metti in fila», e il ramo che manda la fila; il sito non ferma mai il flusso', () => {
+  const pezzi = { telegram: { id: 't', name: 'Telegram' }, chatId: '1', errorWorkflow: 'e', chiedi: 'c', marketplace: 'm' };
+  const w = costruisci({ ...pezzi, segretoSito: 'cs' });
+  assert.deepEqual(controlla(w), []);
+  const n = (x) => w.nodes.find((y) => y.name === x);
+  const dopo = (da) => w.connections[da].main[0].map((c) => c.node);
+  assert.equal(n('Config').parameters.assignments.assignments.find((a) => a.name === 'SITO_URL').value, 'https://www.mycity-marketplace.com');
+  assert.deepEqual(dopo('Leggi le attività già proposte'), ['Leggi gli stati dal sito']);
+  assert.deepEqual(dopo('Leggi gli stati dal sito'), ['Metti in fila']);
+  assert.deepEqual(dopo('Componi i messaggi'), ['Da mandare?', 'Righe per la tabella', 'Fila per il sito']);
+  assert.deepEqual(dopo('Fila per il sito'), ['Manda la fila al sito']);
+  const cred = { httpHeaderAuth: { id: 'cs', name: 'MyCity · clienti da visitare' } };
+  const leggiSito = n('Leggi gli stati dal sito');
+  assert.equal(leggiSito.type, 'n8n-nodes-base.httpRequest');
+  assert.equal(leggiSito.parameters.method, 'GET');
+  assert.equal(leggiSito.parameters.url, "={{ $('Config').first().json.SITO_URL }}/api/agenzia/clienti-da-visitare");
+  assert.deepEqual([leggiSito.parameters.authentication, leggiSito.parameters.genericAuthType], ['genericCredentialType', 'httpHeaderAuth']);
+  assert.deepEqual(leggiSito.credentials, cred);
+  assert.equal(leggiSito.executeOnce, true);
+  assert.equal(leggiSito.onError, 'continueRegularOutput', 'sito giù: la fila si fa con la tabella n8n');
+  assert.deepEqual(leggiSito.parameters.options.response.response, { fullResponse: true, neverError: true });
+  assert.equal(leggiSito.parameters.options.timeout, 20000);
+  assert.deepEqual([leggiSito.retryOnFail, leggiSito.maxTries], [true, 2]);
+  const fs = n('Fila per il sito');
+  assert.equal(fs.type, 'n8n-nodes-base.code');
+  assert.equal(fs.executeOnce, true);
+  assert.equal(fs.parameters.jsCode, FILA_SITO);
+  const ms = n('Manda la fila al sito');
+  assert.equal(ms.parameters.method, 'POST');
+  assert.equal(ms.parameters.url, "={{ $('Config').first().json.SITO_URL }}/api/agenzia/clienti-da-visitare");
+  assert.deepEqual([ms.parameters.sendBody, ms.parameters.specifyBody, ms.parameters.jsonBody], [true, 'json', '={{ JSON.stringify($json.corpo) }}']);
+  assert.deepEqual(ms.credentials, cred);
+  assert.equal(ms.onError, 'continueRegularOutput', 'se il sito non prende la fila, Telegram e la tabella sono già andati');
+  assert.deepEqual([ms.retryOnFail, ms.maxTries, ms.parameters.options.timeout], [true, 2, 60000]);
+  // n8n fa i rami di un'uscita dall'alto in basso: la tabella (e il suo dossier) prima del sito.
+  assert.ok(n('Righe per la tabella').position[1] < fs.position[1], '«Righe per la tabella» gira prima di «Fila per il sito»');
+  assert.ok(n('Da mandare?').position[1] < fs.position[1], 'Telegram parte prima del sito');
+  // Senza la credenziale il flusso non si carica; senza «continua» il sito fermerebbe tutto.
+  assert.ok(controlla(costruisci(pezzi)).some((p) => /Leggi gli stati dal sito.*credenziale/.test(p)));
+  for (const nome of ['Leggi gli stati dal sito', 'Manda la fila al sito']) {
+    const rotto = { ...w, nodes: w.nodes.map((x) => (x.name === nome ? { ...x, onError: undefined } : x)) };
+    assert.ok(controlla(rotto).some((p) => p.includes(nome) && /fermerebbe il flusso/.test(p)), `${nome} senza «continua»`);
+  }
+  const senzaRamo = { ...w, nodes: w.nodes.filter((x) => x.name !== 'Manda la fila al sito') };
+  assert.ok(controlla(senzaRamo).some((p) => /manca «Manda la fila al sito»/.test(p)));
+  // Nessun canale verso le attività: il sito è di MyCity, la porta parla solo con lui.
+  const nota = n('Nota · Leggimi').parameters.content;
+  assert.match(nota, /www\.mycity-marketplace\.com\/agente\/clienti/);
 });
