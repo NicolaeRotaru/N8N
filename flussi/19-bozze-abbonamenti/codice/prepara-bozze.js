@@ -17,12 +17,12 @@ const richiesta = $('Leggi la richiesta').first().json;
 const MAX_MESSAGGIO = 3900;
 const MAX_BOZZA = 3300;
 
-// LISTINO-INIZIO — copiato da mycity/lib/agenzia/preventivo.ts (FASCE, 24/11/2026). Non si cambia qui.
+// LISTINO-INIZIO — copiato da mycity/lib/agenzia/preventivo.ts (FASCE, 24/11/2026; prezzi del 02/12/2026). Non si cambia qui.
 const SERVIZI = ['foto_video', 'sito_web', 'social', 'analisi'];
 const FASCE = {
   base: {
     nome: 'Base',
-    prezzoMese: 30000,
+    prezzoMese: 10000,
     perChi: 'Per essere online e vendere da subito, con un aiuto costante ma leggero.',
     servizi: {
       foto_video: 'Una sessione di foto all’avvio: copertina e prodotti principali.',
@@ -35,7 +35,7 @@ const FASCE = {
   },
   business: {
     nome: 'Business',
-    prezzoMese: 60000,
+    prezzoMese: 20000,
     perChi: 'Per crescere ogni settimana: più contenuti, più clienti che ti trovano.',
     servizi: {
       foto_video: 'Foto all’avvio e una nuova sessione ogni tre mesi, più un video al mese.',
@@ -48,7 +48,7 @@ const FASCE = {
   },
   premium: {
     nome: 'Premium',
-    prezzoMese: 90000,
+    prezzoMese: 30000,
     perChi: 'Il servizio completo: foto e video ogni mese, un referente tutto tuo.',
     servizi: {
       foto_video: 'Una sessione di foto e video ogni mese.',
