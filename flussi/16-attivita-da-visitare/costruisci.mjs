@@ -90,7 +90,7 @@ export function costruisci({ telegram, chatId, errorWorkflow, chiedi, marketplac
       parameters: { method: 'GET', url: '={{ $json.url }}', sendHeaders: true,
         headerParameters: { parameters: [{ name: 'User-Agent', value: 'MyCity-Piacenza/1.0 (attivita-da-visitare; n8n)' }, { name: 'Accept', value: 'application/json' }] },
         options: { response: { response: { fullResponse: true, neverError: false, responseFormat: 'text' } }, timeout: 150000 } } },
-    letturaSupabase('Leggi i negozi di MyCity', 'profiles?select=id,store_name&role=eq.seller&limit=10000', pos(4), marketplace),
+    letturaSupabase('Leggi i negozi di MyCity', 'profiles?select=id,store_name,approval_status&role=eq.seller&limit=10000', pos(4), marketplace),
     { id: randomUUID(), name: 'Leggi le attività già proposte', type: 'n8n-nodes-base.dataTable', typeVersion: 1.1, position: pos(5), alwaysOutputData: true, executeOnce: true,
       // Niente onError: se la tabella non risponde il flusso si ferma e il «99 · Avvisi errori» avvisa Nicola. Con «continua»
       // n8n passerebbe avanti l'uscita del nodo prima, e le attività già proposte tornerebbero in fila (ricollaudo m7).
@@ -146,7 +146,7 @@ export function costruisci({ telegram, chatId, errorWorkflow, chiedi, marketplac
     parameters: { width: 900, height: 480, content: [
       '## 16 · Attività da visitare',
       '',
-      "**Cosa fa.** Ogni lunedì alle 7:10 prende dalla mappa libera (OpenStreetMap) le attività entro 5 km da Pane Quotidiano, toglie catene, categorie dove MyCity non entra, doppioni, negozi già su MyCity e attività già proposte (dalla tabella e dalla mappa del sito), e le mette in fila: prima il fresco vicino al forno, poi regali, cura della persona, bar e ristoranti, artigiani. Sulle prime 30 l'AD scrive il dossier (90 · Chiedi all'AD).",
+      "**Cosa fa.** Ogni lunedì alle 7:10 prende dalla mappa libera (OpenStreetMap) le attività entro 5 km da Pane Quotidiano, toglie catene, categorie dove MyCity non entra, doppioni, negozi già su MyCity e attività già proposte (dalla tabella e dalla mappa del sito), e le mette in fila: prima chi vende subito su MyCity (il fresco, poi regali, cura della persona, bar e ristoranti, artigiani), e dentro la stessa categoria chi ha più attività intorno. Dal 1/12/2026 entrano quasi tutte le categorie e anche forni e panetterie: MyCity è gratis, si inseriscono tutte. Sulle prime 30 l'AD scrive il dossier (90 · Chiedi all'AD).",
       '',
       "**Cosa manda.** La lista a Nicola su Telegram, una riga per attività nella tabella «Attività da visitare» (l'archivio delle settimane) e tutta la fila, con le posizioni, alla mappa del sito. Solo con MODALITA = vero.",
       '',

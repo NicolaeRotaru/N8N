@@ -57,13 +57,15 @@ const SEGMENTI = {
 // agenzie di viaggio, chioschi, noleggi: potranno comprare i servizi di SDG. Restano fuori: chi non è un'attività
 // (vuoti, dismessi, distributori automatici, punti di ritiro), supermercati e grande distribuzione, ingrosso,
 // tabacchi e sigarette elettroniche, scommesse e lotterie, usato e compro oro (CONTESTO_BUSINESS: niente usato),
-// finanziarie, armi ed erotico (regole del marketplace).
+// finanziarie, armi, caccia ed erotico (regole del marketplace). Anche quando la mappa li segna altrimenti: compro oro
+// come gioielleria, ingrosso con wholesale=yes, usato con second_hand=only (collaudo del 1/12/2026).
 const ESCLUSE = new Set(['vacant', 'disused', 'no', 'vending_machine', 'outpost',
-  'supermarket', 'department_store', 'mall', 'wholesale',
+  'supermarket', 'department_store', 'mall', 'wholesale', 'trade',
   'tobacco', 'e-cigarette', 'bookmaker', 'lottery', 'betting', 'gambling',
-  'second_hand', 'charity', 'pawnbroker', 'money_lender', 'weapons', 'erotic']);
+  'second_hand', 'charity', 'pawnbroker', 'gold_buyer', 'money_lender', 'weapons', 'hunting', 'erotic']);
+const SEGNI_ESCLUSI = (t) => /^(yes|only)$/i.test(String(t.wholesale || '')) || /^only$/i.test(String(t.second_hand || ''));
 // Tabaccherie, ricevitorie e sigarette anche quando la mappa le segna come alimentari (collaudo m2: «Zilli Paola Tabaccheria» era nel fresco).
-const NOME_ESCLUSO = /tabacc|ricevitori|totocalcio|sigarett|svapo|scommess|\b(lotto|sala giochi|slot)\b/;
+const NOME_ESCLUSO = /tabacc|ricevitori|totocalcio|sigarett|svapo|scommess|\b(lotto|sala giochi|slot)\b|compro ?oro|usat[oi]\b|cash (and |n |e )?carry|\barmeria\b/;
 // Catene e franchising: chi ha un marchio sulla mappa, più i nomi più comuni a Piacenza che spesso non lo hanno.
 // Il confronto si fa sul nome normalizzato (minuscole, senza accenti né apostrofi): «Tigotà» con l'accento sfuggiva al \b.
 const CATENE = /\b(conad|coop|esselunga|carrefour|lidl|eurospin|penny|pam|despar|eurospar|interspar|crai|sigma|md discount|aldi|famila|ins mercato|tigota|acqua (e )?sapone|mc ?donald|burger king|old wild west|roadhouse|autogrill|starbucks|douglas|sephora|kiko|limoni|calzedonia|intimissimi|tezenis|yamamay|zara|h m|ovs|benetton|pandora|bata|carpisa|alcott|original marines|primadonna|unieuro|euronics|mediaworld|trony|feltrinelli|mondadori|giunti|tim|vodafone|wind ?tre|iliad|fastweb|poste|bricocenter|leroy merlin|decathlon|pittarello|scarpe (e )?scarpe|ottica avanzi|salmoiraghi|grandvision|vision ottica|optissimo|marionnaud|yves rocher|l?erbolario|lush|flying tiger|thun|rinascente|upim|sorbino|piazza italia|terranova|stroili|blue spirit|cisalfa|foot locker|kfc|poke house|dominos?|spizzico|rossopomodoro|la piadineria|panino giusto|cioccolatitaliani|grom|venchi|lindt|caffe borbone|nespresso|segafredo|arcaplanet|isola dei tesori|maxi zoo|bennet|ipercoop|tuodi|dpiu|todis|ard discount|ekom|basko|sole 365|risparmio casa|tedi|pepco|kasanova|ipersoap|caddys?|pinalli|citta del sole|yogorino|la piad[ie]neria|pizzium|chef express|pinko|borbonese|luisa spagnoli|grimaldi immobiliare|sun68|sun 68|furla|pitta ?rosso|maxi ?zoo|df sport specialist|sport ?specialist|poltronesofa|lycamobile|md discount|eurospin)\b/;
@@ -94,7 +96,12 @@ const suMyCity = new Set();
 try {
   const r = $('Leggi i negozi di MyCity').first().json || {};
   const corpo = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
-  for (const p of Array.isArray(corpo) ? corpo : []) { const n = norm(p.store_name); if (n.length >= 4) suMyCity.add(n); }
+  // Negozi demo (gli id delle semine 11111111-…), di prova («PROVA - …») e rifiutati non sono «già su MyCity»: un
+  // negozio vero di Piacenza col nome di un demo deve restare in fila (collaudo del 1/12/2026; stessa regola del sito).
+  for (const p of Array.isArray(corpo) ? corpo : []) {
+    if (/^11111111-1111-1111-1111-/.test(String(p.id || '')) || /^\s*prova\b/i.test(String(p.store_name || '')) || p.approval_status === 'rejected') continue;
+    const n = norm(p.store_name); if (n.length >= 4) suMyCity.add(n);
+  }
 } catch { /* se il database non risponde si va avanti: lo dice il conto */ }
 const giaSuMyCity = (nome) => { const n = norm(nome); if (suMyCity.has(n)) return true; for (const s of suMyCity) if (s.length >= 6 && n.length >= 6 && (n.includes(s) || s.includes(n))) return true; return false; };
 
@@ -176,7 +183,7 @@ for (const e of inOrdine) {
   const marchioAltrui = t.brand && !chiaveNome(nome).includes(chiaveNome(t.brand));
   if (t['brand:wikidata'] || t['operator:wikidata'] || marchioAltrui || CATENE.test(norm(nome)) || CATENE_ESATTE.has(norm(nome))) { conti.catene++; continue; }
   const shop = t.shop, amenity = t.amenity, craft = t.craft;
-  if ((shop && ESCLUSE.has(shop)) || NOME_ESCLUSO.test(norm(nome))) { conti.categorie_escluse++; continue; }
+  if ((shop && ESCLUSE.has(shop)) || SEGNI_ESCLUSI(t) || NOME_ESCLUSO.test(norm(nome))) { conti.categorie_escluse++; continue; }
   let seg = 'altri';
   for (const [k, s] of Object.entries(SEGMENTI)) if ((shop && s.shop?.includes(shop)) || (!shop && amenity && s.amenity?.includes(amenity))) { seg = k; break; }
   if (seg === 'altri' && !shop && !amenity && craft) seg = 'artigiani';

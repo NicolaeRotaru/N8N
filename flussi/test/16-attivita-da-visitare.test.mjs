@@ -133,6 +133,42 @@ test('la priorità dal 1/12/2026: prima chi vende subito, poi chi ha più attivi
   assert.match(v.fila[0].perche, /11 altre attività entro 150 m/);
 });
 
+test('fuori anche quando la mappa li segna altrimenti: compro oro, armerie, ingrosso, usato; i negozi di prova e i demo non sono «già su MyCity» (collaudo del 1/12/2026)', async () => {
+  const el = [
+    nodo(701, { name: 'Compro Oro Piacenza', shop: 'jewelry' }, 2),
+    nodo(702, { name: 'Oro Subito', shop: 'gold_buyer' }, 2.5),
+    nodo(703, { name: 'Caccia e Pesca Po', shop: 'hunting' }, 3),
+    nodo(704, { name: 'Forniture Edili Rossi', shop: 'trade' }, 3.5),
+    nodo(705, { name: 'Bevande Bianchi', shop: 'beverages', wholesale: 'yes' }, 4),
+    nodo(706, { name: 'Abiti di Nuovo', shop: 'clothes', second_hand: 'only' }, 4.5),
+    nodo(707, { name: 'Mercatino dell’Usato', shop: 'clothes' }, 5),
+    nodo(708, { name: 'Cash & Carry Emilia', shop: 'yes' }, 5.5),
+    nodo(709, { name: 'Armeria del Corso', shop: 'sports' }, 6),
+    // restano dentro: una gioielleria vera, un negozio che vende anche usato, un negozio col nome di un demo
+    nodo(710, { name: 'Gioielleria Rossi', shop: 'jewelry' }, 6.5),
+    nodo(711, { name: 'Libri Nuovi e Vecchi', shop: 'books', second_hand: 'yes' }, 7),
+    nodo(712, { name: 'Casa Linda', shop: 'houseware' }, 7.5),
+    nodo(713, { name: 'Raquel Cafè', amenity: 'cafe' }, 8),
+    nodo(714, { name: 'Negozio Rifiutato', shop: 'gift' }, 8.5),
+  ];
+  const venditori = [{ json: { statusCode: 200, body: [
+    { id: '11111111-1111-1111-1111-000000000001', store_name: 'Casa Linda', approval_status: 'approved' },
+    { id: 'a1', store_name: 'PROVA - Raquel Cafè', approval_status: 'approved' },
+    { id: 'a2', store_name: 'Negozio Rifiutato', approval_status: 'rejected' },
+    { id: 'a3', store_name: 'Pane Quotidiano', approval_status: 'approved' },
+  ] } }];
+  const [{ json: r }] = await fila({ mappa: mappa(el), negozi: venditori, cfg: { QUANTE_A_SETTIMANA: 30 } });
+  const nomi = r.fila.map((a) => a.nome);
+  for (const fuori of ['Compro Oro Piacenza', 'Oro Subito', 'Caccia e Pesca Po', 'Forniture Edili Rossi', 'Bevande Bianchi', 'Abiti di Nuovo', 'Mercatino dell’Usato', 'Cash & Carry Emilia', 'Armeria del Corso']) assert.ok(!nomi.includes(fuori), `${fuori} resta fuori`);
+  assert.equal(r.conti.categorie_escluse, 9);
+  for (const dentro of ['Gioielleria Rossi', 'Libri Nuovi e Vecchi']) assert.ok(nomi.includes(dentro), `${dentro} entra`);
+  assert.ok(nomi.includes('Casa Linda'), 'un negozio vero col nome di un demo resta in fila');
+  assert.ok(nomi.includes('Raquel Cafè'), '«PROVA - Raquel Cafè» è un negozio di prova: non toglie il bar vero');
+  assert.ok(nomi.includes('Negozio Rifiutato'), 'un venditore rifiutato non è su MyCity');
+  assert.equal(r.conti.gia_su_mycity, 0);
+  assert.equal(r.conti.negozi_mycity_letti, 1, 'conta solo Pane Quotidiano');
+});
+
 test('la mappa anche nella forma con `body`', async () => {
   const [{ json: r }] = await fila({ mappa: [{ json: { statusCode: 200, body: JSON.stringify({ elements: ELEMENTI }) } }] });
   assert.equal(r.letta, true);
@@ -608,6 +644,13 @@ test('un’attività non prende mai il dossier di un’altra col solo numero; il
   assert.match(msg, /1 proposte · 1 visitate · 0 hanno detto sì · 0 iscritte · 1 esclusa, non si visitano/);
   const vuota = await eseguiCodice(COMPONI, { nodi: { Config: cfg(), 'Metti in fila': [{ json: due }], 'Prepara il lavoro': [{ json: {} }], 'Chiedi all’AD i dossier': [{ json: { ok: true, risultato: { schede: [] } } }] } });
   assert.match(vuota[0].json.messaggio, /Senza il dossier dell’AD: l’AD ha risposto senza schede/);
+});
+
+test('il flusso chiede al database anche lo stato di approvazione dei venditori: senza, i rifiutati sembrerebbero su MyCity (1/12/2026)', () => {
+  const w = costruisci({ telegram: { id: 't', name: 'Telegram' }, chatId: '1', errorWorkflow: 'e', chiedi: 'c', marketplace: 'm', segretoSito: 'cs' });
+  const n = w.nodes.find((x) => x.name === 'Leggi i negozi di MyCity');
+  assert.ok(n, 'il nodo esiste');
+  assert.match(JSON.stringify(n.parameters), /select=id,store_name,approval_status&role=eq\.seller/);
 });
 
 test('il flusso: tre giri dell’AD in fila, uno alla volta (mai «each»); il Config ha DOSSIER_PER_GIRO e ESCLUDI_FORNI', () => {

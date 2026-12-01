@@ -17,7 +17,8 @@ dove andare. Chiude il buco prima della scheda per l'agente (14) e del preventiv
 1. chiede alla mappa libera (OpenStreetMap, servizio Overpass: gratis, licenza ODbL) tutte le attività entro
    5 km da Pane Quotidiano: negozi, bar e ristoranti, farmacie, artigiani;
 2. toglie le catene (marchio sulla mappa o nome noto), i supermercati e l'ingrosso, tabacchi, scommesse, usato e
-   compro oro, finanziarie, armi ed erotico, i chiusi, i doppioni, i negozi già su MyCity (sola lettura sul database) e
+   compro oro (anche se la mappa lo segna gioielleria), finanziarie, armi, caccia ed erotico, i chiusi, i doppioni, i negozi
+   già su MyCity (sola lettura sul database; non contano demo, negozi di prova «PROVA - …» e rifiutati) e
    le attività già proposte (la tabella «Attività da visitare», più quelle che sulla mappa del sito sono proposte,
    prese da un agente o con uno stato). Dal 1/12/2026 (Nicola: MyCity è gratis, si inseriscono tutte le attività)
    entrano anche elettronica, telefonia, officine e ricambi, agenzie di viaggio e chioschi, e tornano forni e
