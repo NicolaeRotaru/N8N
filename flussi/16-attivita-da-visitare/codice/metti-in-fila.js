@@ -1,8 +1,10 @@
 // 16 · Metti in fila — dalla mappa alla fila della settimana.
 // Toglie catene, categorie dove MyCity non vince, doppioni, negozi già su MyCity e attività già proposte;
-// poi dà un punteggio: prima il fresco vicino a Pane Quotidiano (registro-fatti: negozi.ingresso), poi
-// regali, cura della persona, bar e ristoranti, artigiani, altri negozi. Più punti a chi non ha sito o social
-// (è quello che MyCity può offrirgli) e a chi ha un telefono (si può chiamare per fissare la visita).
+// poi dà un punteggio. Dal 1/12/2026 (Nicola: MyCity è gratis, «adesso ci preoccupiamo solo di inserire attività in
+// modo massiccio») la priorità è «chi vende subito su MyCity»: prima il fresco, poi regali, cura della persona, bar e
+// ristoranti, artigiani, altri. Dentro la stessa categoria vince chi ha più attività intorno (un agente ne inserisce di
+// più in un giro), poi chi ha il telefono e gli orari. Non contano più la distanza da Pane Quotidiano né il fatto di
+// non avere sito o social: quelli restano scritti nel «perché» e nell'«offerta», per i servizi che verranno dopo.
 // Mappa che non risponde = «non letta», mai «zero attività» (scorciatoie-note #10 e #11).
 // Dal 29/11/2026 legge anche gli stati dalla mappa dei clienti del sito (pagina /agente/clienti, migrazione 999i del
 // sito): chi un agente ha preso, visitato o escluso lì non torna in fila. Esce tutta la fila («tutte», con la
@@ -10,9 +12,12 @@
 const cfg = $('Config').first().json;
 const LAT = Number(cfg.CENTRO_LAT), LON = Number(cfg.CENTRO_LON), RAGGIO = Number(cfg.RAGGIO_M);
 const QUANTE = Math.max(1, Math.min(30, Number(cfg.QUANTE_A_SETTIMANA) || 10));
-// Forni e panetterie fuori finché Pane Quotidiano è l'unico negozio vero: sono suoi concorrenti (Nicola, 28/11/2026).
-// Di serie è acceso; si spegne scrivendo false (o no, 0) in ESCLUDI_FORNI nel Config.
-const ESCLUDI_FORNI = !/^(false|falso|no|0|off|spento)$/i.test(String(cfg.ESCLUDI_FORNI ?? true).trim());
+// Forni e panetterie: fuori dal 28/11/2026 perché concorrenti di Pane Quotidiano, di nuovo dentro dal 1/12/2026
+// (Nicola: con MyCity gratis si inseriscono tutte le attività). Di serie è spento; si riaccende scrivendo true
+// (o sì, 1) in ESCLUDI_FORNI nel Config.
+const ESCLUDI_FORNI = /^(true|vero|si|sì|yes|1|on|acceso)$/i.test(String(cfg.ESCLUDI_FORNI ?? false).trim());
+// La priorità per vicinanza (1/12/2026): quante altre attività in fila stanno entro VICINI_M metri.
+const VICINI_M = 150, PUNTI_PER_VICINO = 2, TETTO_VICINI = 20;
 
 // ── la mappa ──
 let elementi = null, motivo = '';
@@ -48,11 +53,15 @@ const SEGMENTI = {
   artigiani: { peso: 35, nome: 'artigiani' },
   altri: { peso: 25, nome: 'altri negozi' },
 };
-// Dove non si vince o non si entra (CONTESTO_BUSINESS §3: elettronica persa; catene escluse; niente usato).
-const ESCLUSE = new Set(['vacant', 'disused', 'no', 'tobacco', 'mobile_phone_accessories', 'printer_ink', 'energy', 'gas', 'electronics', 'computer', 'mobile_phone', 'telecommunication', 'hifi', 'appliance',
-  'car', 'car_parts', 'car_repair', 'motorcycle', 'fuel', 'tyres', 'truck', 'caravan', 'boat', 'second_hand', 'charity', 'pawnbroker',
-  'money_lender', 'bookmaker', 'lottery', 'betting', 'gambling', 'e-cigarette', 'weapons', 'erotic', 'funeral_directors', 'storage_rental',
-  'supermarket', 'department_store', 'mall', 'wholesale', 'trade', 'kiosk', 'ticket', 'travel_agency', 'rental', 'vending_machine', 'outpost']);
+// Dove non si entra. Dal 1/12/2026 (Nicola: «quasi tutte») entrano anche elettronica, telefonia, officine e ricambi,
+// agenzie di viaggio, chioschi, noleggi: potranno comprare i servizi di SDG. Restano fuori: chi non è un'attività
+// (vuoti, dismessi, distributori automatici, punti di ritiro), supermercati e grande distribuzione, ingrosso,
+// tabacchi e sigarette elettroniche, scommesse e lotterie, usato e compro oro (CONTESTO_BUSINESS: niente usato),
+// finanziarie, armi ed erotico (regole del marketplace).
+const ESCLUSE = new Set(['vacant', 'disused', 'no', 'vending_machine', 'outpost',
+  'supermarket', 'department_store', 'mall', 'wholesale',
+  'tobacco', 'e-cigarette', 'bookmaker', 'lottery', 'betting', 'gambling',
+  'second_hand', 'charity', 'pawnbroker', 'money_lender', 'weapons', 'erotic']);
 // Tabaccherie, ricevitorie e sigarette anche quando la mappa le segna come alimentari (collaudo m2: «Zilli Paola Tabaccheria» era nel fresco).
 const NOME_ESCLUSO = /tabacc|ricevitori|totocalcio|sigarett|svapo|scommess|\b(lotto|sala giochi|slot)\b/;
 // Catene e franchising: chi ha un marchio sulla mappa, più i nomi più comuni a Piacenza che spesso non lo hanno.
@@ -202,6 +211,8 @@ for (const e of inOrdine) {
   candidate.push(descrivi(e, t, nome, pos, m, seg, osm));
   conti.per_segmento[SEGMENTI[seg].nome] = (conti.per_segmento[SEGMENTI[seg].nome] || 0) + 1;
 }
+// Le attività intorno: si contano fra tutte quelle rimaste (in fila e già proposte), poi si ordina.
+aggiungiVicini([...candidate, ...giaProposte]);
 candidate.sort((a, b) => b.punteggio - a.punteggio || a.distanza_m - b.distanza_m || a.nome.localeCompare(b.nome));
 conti.in_fila = candidate.length;
 return [{ json: { letta: true, motivo: '', fila: candidate.slice(0, QUANTE), tutte: candidate, gia_proposte: giaProposte, conti } }];
@@ -213,14 +224,12 @@ function descrivi(e, t, nome, pos, m, seg, osm) {
   const social = [t['contact:facebook'], t.facebook, t['contact:instagram'], t.instagram].filter(Boolean).map(String);
   const telefono = String(t.phone || t['contact:phone'] || t['contact:mobile'] || t.mobile || '').split(';')[0].trim();
   const via = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
-  const fattoreDistanza = Math.max(0.4, 1 - 0.12 * (m / 1000));
-  let punti = SEGMENTI[seg].peso * fattoreDistanza;
+  let punti = SEGMENTI[seg].peso;
   const perche = [];
   const offerta = [];
-  if (seg === 'fresco') perche.push(m <= 1500 ? 'fresco vicino a Pane Quotidiano' : 'fresco');
-  else perche.push(SEGMENTI[seg].nome);
-  if (!sito) { punti += 15; perche.push('sulla mappa non ha un sito'); offerta.push('sito'); }
-  if (!social.length) { punti += 10; perche.push('sulla mappa nessun social'); offerta.push('social'); }
+  perche.push(SEGMENTI[seg].nome);
+  if (!sito) { perche.push('sulla mappa non ha un sito'); offerta.push('sito'); }
+  if (!social.length) { perche.push('sulla mappa nessun social'); offerta.push('social'); }
   if (telefono) punti += 5; else perche.push('telefono da trovare');
   if (t.opening_hours) punti += 3;
   return {
@@ -230,4 +239,15 @@ function descrivi(e, t, nome, pos, m, seg, osm) {
     mappa: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([nome, via, 'Piacenza'].filter(Boolean).join(', '))}`,
     lat: pos.lat, lon: pos.lon,
   };
+}
+
+// Più attività intorno = più inserimenti in un giro solo: 2 punti per ogni altra attività entro 150 m, al massimo 20.
+function aggiungiVicini(tutte) {
+  for (const a of tutte) {
+    let n = 0;
+    for (const b of tutte) if (b !== a && distanza({ lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }) <= VICINI_M) n++;
+    if (!n) continue;
+    a.punteggio = Math.round((a.punteggio + Math.min(TETTO_VICINI, n * PUNTI_PER_VICINO)) * 10) / 10;
+    a.perche = [a.perche, `${n} ${n === 1 ? 'altra attività' : 'altre attività'} entro ${VICINI_M} m`].filter(Boolean).join('; ');
+  }
 }

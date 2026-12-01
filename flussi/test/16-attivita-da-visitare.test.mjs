@@ -35,7 +35,7 @@ const ELEMENTI = [
   nodo(3, { name: 'Conad City', shop: 'supermarket' }, 2),
   nodo(4, { name: 'Pizzeria Marchio', amenity: 'restaurant', brand: 'Marchio', 'brand:wikidata': 'Q1' }, 2),
   nodo(5, { name: 'Tigotà', shop: 'chemist' }, 2),
-  nodo(6, { name: 'Telefonia Rossi', shop: 'mobile_phone' }, 2),
+  nodo(6, { name: 'Scommesse Rossi', shop: 'bookmaker' }, 2),
   nodo(7, { name: 'Frutta & Verdura Da Gino', shop: 'greengrocer' }, 5),
   nodo(77, { name: 'Frutta & Verdura Da Gino', shop: 'greengrocer' }, 5.2, 'way'),
   nodo(8, { name: 'Panificio Pane Quotidiano', shop: 'bakery' }, 1),
@@ -63,12 +63,12 @@ test('la domanda: raggio e centro dal Config, anche chi non ha nome; un Config s
   await assert.rejects(eseguiCodice(DOMANDA, { nodi: { Config: cfg({ CENTRO_LAT: 'x' }) } }), /centro/);
 });
 
-test('la fila: fuori catene, categorie perse, chiusi, doppioni, già su MyCity, già proposte; prima il fresco vicino', async () => {
+test('la fila: fuori catene, scommesse, chiusi, doppioni, già su MyCity, già proposte; prima il fresco', async () => {
   const [{ json: r }] = await fila();
   assert.equal(r.letta, true);
   const nomi = r.fila.map((a) => a.nome);
-  assert.deepEqual(nomi.slice(0, 2), ['Macelleria Bersani', 'Frutta & Verdura Da Gino'], 'il fresco vicino viene prima');
-  for (const fuori of ['Conad City', 'Pizzeria Marchio', 'Tigotà', 'Telefonia Rossi', 'Panificio Pane Quotidiano', 'Enoteca Già Proposta', 'Negozio Chiuso']) {
+  assert.deepEqual(nomi.slice(0, 2), ['Macelleria Bersani', 'Frutta & Verdura Da Gino'], 'il fresco viene prima');
+  for (const fuori of ['Conad City', 'Pizzeria Marchio', 'Tigotà', 'Scommesse Rossi', 'Panificio Pane Quotidiano', 'Enoteca Già Proposta', 'Negozio Chiuso']) {
     assert.ok(!nomi.includes(fuori), `${fuori} non deve stare in fila`);
   }
   assert.equal(nomi.filter((n) => n === 'Frutta & Verdura Da Gino').length, 1, 'punto ed edificio dello stesso negozio contano una volta');
@@ -87,13 +87,50 @@ test('la fila: fuori catene, categorie perse, chiusi, doppioni, già su MyCity, 
   assert.deepEqual(c.stati_finora, { visitata: 1, si: 1 });
   const m = r.fila[0];
   assert.equal(m.osm, 'node/1');
-  assert.match(m.perche, /fresco vicino a Pane Quotidiano/);
+  assert.match(m.perche, /^fresco/);
+  assert.doesNotMatch(m.perche, /Pane Quotidiano/, 'dal 1/12 la distanza da Pane Quotidiano non dà priorità');
   assert.match(m.perche, /non ha un sito/);
+  assert.match(m.perche, /1 altra attività entro 150 m/, 'l’Enoteca già proposta è a ~111 m');
+  assert.equal(m.punteggio, 107, 'fresco 100 + telefono 5 + un vicino 2; niente punti per sito e social mancanti');
   assert.equal(m.offerta, 'sito, social');
   assert.equal(m.indirizzo, 'Via Roma 10');
   assert.ok(m.mappa.startsWith('https://www.google.com/maps/search/?api=1&query=Macelleria%20Bersani'));
   const bar = r.fila.find((a) => a.nome === 'Bar Sport');
   assert.equal(bar.offerta, '', 'ha sito e social: non gli si propone di rifarli a scatola chiusa');
+});
+
+test('la priorità dal 1/12/2026: prima chi vende subito, poi chi ha più attività intorno; distanza da Pane Quotidiano, sito e social non contano', async () => {
+  const el = [
+    // un fresco lontano 4 km, senza telefono e con sito e social: batte comunque i regali sotto casa
+    nodo(501, { name: 'Ortofrutta Periferia', shop: 'greengrocer', website: 'https://x.example', 'contact:instagram': 'x' }, 36),
+    // regali a 100 m, senza sito né social, col telefono e gli orari: viene dopo
+    nodo(502, { name: 'Fiori Sotto Casa', shop: 'florist', phone: '+39 0523 1', opening_hours: 'Mo-Sa 09:00-19:00' }, 1),
+    // due macellerie: una in una via con tre negozi intorno, l'altra isolata e più vicina a Pane Quotidiano
+    nodo(503, { name: 'Macelleria Isolata', shop: 'butcher' }, 9),
+    nodo(504, { name: 'Macelleria in Via Piena', shop: 'butcher' }, 20),
+    nodo(505, { name: 'Abbigliamento Uno', shop: 'clothes' }, 20.5),
+    nodo(506, { name: 'Scarpe Due', shop: 'shoes' }, 21),
+    nodo(507, { name: 'Officina Tre', shop: 'car_repair' }, 19.5),
+  ];
+  const [{ json: r }] = await fila({ mappa: mappa(el), cfg: { QUANTE_A_SETTIMANA: 30 } });
+  const nomi = r.fila.map((a) => a.nome);
+  assert.deepEqual(nomi.slice(0, 3), ['Macelleria in Via Piena', 'Macelleria Isolata', 'Ortofrutta Periferia'],
+    'fresco prima; dentro il fresco chi ha più attività intorno, non chi è più vicino a Pane Quotidiano');
+  assert.ok(nomi.indexOf('Ortofrutta Periferia') < nomi.indexOf('Fiori Sotto Casa'), 'chi vende subito batte i regali, anche a 4 km');
+  const piena = r.fila.find((a) => a.nome === 'Macelleria in Via Piena');
+  assert.equal(piena.punteggio, 106, 'fresco 100 + 3 attività entro 150 m (2 punti l’una)');
+  assert.match(piena.perche, /3 altre attività entro 150 m/);
+  assert.equal(r.fila.find((a) => a.nome === 'Macelleria Isolata').punteggio, 100);
+  assert.equal(r.fila.find((a) => a.nome === 'Fiori Sotto Casa').punteggio, 78, 'regali 70 + telefono 5 + orari 3; niente punti per sito e social mancanti');
+  assert.equal(r.fila.find((a) => a.nome === 'Ortofrutta Periferia').punteggio, 100, 'a 4 km vale quanto sotto casa');
+  assert.ok(nomi.includes('Officina Tre'), 'le officine entrano (Nicola, 1/12: «quasi tutte»)');
+  // Il tetto: in una via con 12 negozi, ognuno ne ha 11 intorno, ma i punti per i vicini si fermano a 20.
+  const via = ['Alfa', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda', 'Omicron']
+    .map((n, i) => nodo(600 + i, { name: `${n} Moda`, shop: 'clothes', 'addr:housenumber': String(i + 1) }, 30 + i / 10));
+  const [{ json: v }] = await fila({ mappa: mappa(via), cfg: { QUANTE_A_SETTIMANA: 30 } });
+  assert.equal(v.fila.length, 12);
+  for (const a of v.fila) assert.equal(a.punteggio, 45, `${a.nome}: altri negozi 25 + vicini al massimo 20`);
+  assert.match(v.fila[0].perche, /11 altre attività entro 150 m/);
 });
 
 test('la mappa anche nella forma con `body`', async () => {
@@ -122,7 +159,7 @@ test('ogni barriera delle catene vale da sola; il marchio uguale al proprio nome
   assert.equal(r.conti.catene, 10);
 });
 
-test('categorie: tabaccherie e ricevitorie fuori anche se segnate come alimentari; «shop=yes» e i minimarket dentro (collaudo m2 e m5)', async () => {
+test('categorie: tabaccherie e ricevitorie fuori anche se segnate come alimentari; supermercati fuori; dal 1/12 telefonia, ricambi ed energia dentro', async () => {
   const el = [
     nodo(31, { name: 'Zilli Paola Tabaccheria', shop: 'convenience' }, 2),
     nodo(32, { name: 'Tabacchi Lotto', shop: 'tobacco' }, 2.5),
@@ -137,8 +174,9 @@ test('categorie: tabaccherie e ricevitorie fuori anche se segnate come alimentar
     nodo(41, { name: 'Baccotabacco', shop: 'newsagent' }, 7),
   ];
   const [{ json: r }] = await fila({ mappa: mappa(el) });
-  assert.deepEqual(r.fila.map((a) => a.nome), ['Fumetteria'], 'i supermercati restano fuori: sulla mappa la parola copre catene senza marchio, stirerie e telefonia');
-  assert.equal(r.conti.categorie_escluse, 10);
+  assert.deepEqual(r.fila.map((a) => a.nome).sort(), ['CANON', 'Cover Store', 'Fumetteria', 'Società locale', 'gas sales'],
+    'i supermercati restano fuori (sulla mappa la parola copre catene senza marchio); tabacchi e ricevitorie fuori; il resto entra (Nicola, 1/12: «quasi tutte»)');
+  assert.equal(r.conti.categorie_escluse, 6);
 });
 
 test('doppioni: stesso negozio con due nomi o con l’apostrofo scritto diverso (collaudo m1)', async () => {
@@ -423,7 +461,7 @@ test('le righe della tabella: solo in vero e con la mappa letta; stato «da_visi
   assert.deepEqual(await eseguiCodice(RIGHE, { nodi: { Config: cfg(), 'Metti in fila': [{ json: { letta: false, fila: [] } }], 'Componi i messaggi': m } }), []);
 });
 
-test('forni e panetterie fuori finché Pane Quotidiano è l’unico negozio vero; la pasticceria e il forno a legna restano (Nicola, 28/11)', async () => {
+test('forni e panetterie: dentro di serie dal 1/12 (MyCity gratis); con ESCLUDI_FORNI acceso tornano fuori, la pasticceria e il forno a legna restano', async () => {
   const el = [
     nodo(301, { name: 'Forno Rossi', shop: 'bakery' }, 2),
     nodo(302, { name: 'La Boutique del Pane', shop: 'food' }, 3),
@@ -439,7 +477,14 @@ test('forni e panetterie fuori finché Pane Quotidiano è l’unico negozio vero
     nodo(309, { name: 'Fornasari Salumi', shop: 'deli' }, 10),
     nodo(310, { name: 'Panificio Pane Quotidiano', shop: 'bakery' }, 11),
   ];
-  const [{ json: r }] = await fila({ mappa: mappa(el), cfg: { QUANTE_A_SETTIMANA: 30 } });
+  // Di serie (Config del flusso, e Config senza la voce): i forni sono dentro come tutti (Nicola, 1/12/2026).
+  for (const extra of [{}, { ESCLUDI_FORNI: undefined }]) {
+    const [{ json: d }] = await fila({ mappa: mappa(el), cfg: { QUANTE_A_SETTIMANA: 30, ...extra } });
+    assert.equal(d.conti.forni, 0, `di serie i forni sono dentro (${JSON.stringify(extra)})`);
+    for (const forno of ['Forno Rossi', 'La Boutique del Pane', 'Bio Forno', 'Il Fornaio di Piazza']) assert.ok(d.fila.some((a) => a.nome === forno), `${forno} è in fila`);
+    assert.ok(!d.fila.some((a) => a.nome === 'Panificio Pane Quotidiano'), 'Pane Quotidiano resta fuori: è già su MyCity');
+  }
+  const [{ json: r }] = await fila({ mappa: mappa(el), cfg: { QUANTE_A_SETTIMANA: 30, ESCLUDI_FORNI: 'true' } });
   const nomi = r.fila.map((a) => a.nome);
   for (const fuori of ['Forno Rossi', 'La Boutique del Pane', 'Bio Forno', 'Il Fornaio di Piazza']) assert.ok(!nomi.includes(fuori), `${fuori} è un forno`);
   for (const dentro of ['Pasticceria del Forno', 'Pizzeria Forno a Legna', 'Alimentari Forni', 'Pane e Vino', 'Fornasari Salumi', 'Pane & Salame', 'Pasticceria Rossi', 'Caffè del Corso']) assert.ok(nomi.includes(dentro), `${dentro} non è un forno`);
@@ -449,9 +494,13 @@ test('forni e panetterie fuori finché Pane Quotidiano è l’unico negozio vero
   assert.equal(c.letti, c.senza_nome + c.senza_posizione + c.chiuse + c.catene + c.categorie_escluse + c.doppioni + c.gia_su_mycity + c.gia_proposte + c.forni + c.fuori_raggio + c.in_fila, 'ogni elemento finisce in un conto');
   const msg = await eseguiCodice(COMPONI, { nodi: { Config: cfg(), 'Metti in fila': [{ json: r }], 'Prepara il lavoro': [{ json: {} }] } });
   assert.match(msg[0].json.messaggio, /4 forni, concorrenti di Pane Quotidiano/);
+  for (const acceso of [true, 'sì', '1', 'vero']) {
+    const [{ json: s }] = await fila({ mappa: mappa(el), cfg: { QUANTE_A_SETTIMANA: 30, ESCLUDI_FORNI: acceso } });
+    assert.equal(s.conti.forni, 4, `ESCLUDI_FORNI = ${acceso}: i forni escono`);
+  }
   for (const spento of [false, 'false', 'no', 'falso', 'spento']) {
     const [{ json: s }] = await fila({ mappa: mappa(el), cfg: { QUANTE_A_SETTIMANA: 30, ESCLUDI_FORNI: spento } });
-    assert.equal(s.conti.forni, 0, `ESCLUDI_FORNI = ${spento}: i forni tornano`);
+    assert.equal(s.conti.forni, 0, `ESCLUDI_FORNI = ${spento}: i forni restano dentro`);
     assert.ok(s.fila.some((a) => a.nome === 'Forno Rossi'));
   }
 });
@@ -578,7 +627,7 @@ test('il flusso: tre giri dell’AD in fila, uno alla volta (mai «each»); il C
   assert.match(w.nodes.find((x) => x.name === 'Terzo giro').parameters.jsCode, /const N = 3;/);
   const voci = w.nodes.find((x) => x.name === 'Config').parameters.assignments.assignments;
   assert.equal(voci.find((a) => a.name === 'DOSSIER_PER_GIRO').value, 10);
-  assert.equal(voci.find((a) => a.name === 'ESCLUDI_FORNI').value, 'true');
+  assert.equal(voci.find((a) => a.name === 'ESCLUDI_FORNI').value, 'false', 'dal 1/12/2026 i forni sono dentro');
   assert.equal(w.nodes.find((x) => x.name === 'Componi i messaggi').executeOnce, true, 'tre risposte, un solo messaggio');
   assert.equal(w.nodes.find((x) => x.name === 'Righe per la tabella').executeOnce, true);
 });
@@ -727,8 +776,11 @@ test('mappa del sito: le già proposte escono in gia_proposte con la posizione, 
     proposte: proposte([{ osm: 'node/59', nome: 'Enoteca Ridisegnata', indirizzo: 'Via Verdi 3', settimana: '2026-11-16', stato: 'si' }]),
   });
   assert.deepEqual(ri.gia_proposte.map((a) => [a.osm, a.settimana, a.stato]), [['node/60', '2026-11-16', 'si']]);
-  // Un forno già proposto non torna sulla mappa: i forni escono dalla fila (Nicola, 28/11), se nessuno ci ha lavorato.
-  const [{ json: forno }] = await fila({ mappa: mappa([nodo(70, { name: 'Forno Vecchio', shop: 'bakery' }, 6)]), proposte: proposte([{ osm: 'node/70', settimana: '2026-11-23', stato: '' }]) });
+  // Un forno già proposto: dal 1/12/2026 resta sulla mappa come tutti; solo con ESCLUDI_FORNI acceso ne esce (Nicola, 28/11).
+  const fornoVecchio = { mappa: mappa([nodo(70, { name: 'Forno Vecchio', shop: 'bakery' }, 6)]), proposte: proposte([{ osm: 'node/70', settimana: '2026-11-23', stato: '' }]) };
+  const [{ json: dentro }] = await fila(fornoVecchio);
+  assert.deepEqual(dentro.gia_proposte.map((a) => a.osm), ['node/70'], 'di serie il forno già proposto resta sulla mappa');
+  const [{ json: forno }] = await fila({ ...fornoVecchio, cfg: { ESCLUDI_FORNI: 'true' } });
   assert.equal(forno.conti.gia_proposte, 1);
   assert.deepEqual(forno.gia_proposte, []);
 });

@@ -51,10 +51,11 @@ export const CONFIG_16 = {
   CENTRO_LON: 9.6917,
   RAGGIO_M: 5000,
   QUANTE_A_SETTIMANA: 30,
-  // Dal 28/11/2026: i dossier si chiedono all'AD a giri di 10 (con 30 in una richiesta tornavano vuoti), e forni e
-  // panetterie restano fuori finché Pane Quotidiano è l'unico negozio vero (Nicola). ESCLUDI_FORNI = false li rimette.
+  // Dal 28/11/2026: i dossier si chiedono all'AD a giri di 10 (con 30 in una richiesta tornavano vuoti). Forni e
+  // panetterie: fuori dal 28/11, di nuovo dentro dal 1/12/2026 (Nicola: con MyCity gratis si inseriscono tutte le
+  // attività). ESCLUDI_FORNI = true li toglierebbe di nuovo.
   DOSSIER_PER_GIRO: 10,
-  ESCLUDI_FORNI: 'true',
+  ESCLUDI_FORNI: 'false',
   OVERPASS_URL: 'https://overpass-api.de/api/interpreter',
   // La mappa dei clienti da visitare del sito (dal 29/11/2026): lì si leggono gli stati e si manda la fila.
   SITO_URL: 'https://www.mycity-marketplace.com',

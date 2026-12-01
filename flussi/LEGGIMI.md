@@ -16,13 +16,16 @@ dove andare. Chiude il buco prima della scheda per l'agente (14) e del preventiv
 **Come lavora.** Ogni lunedì alle 7:10:
 1. chiede alla mappa libera (OpenStreetMap, servizio Overpass: gratis, licenza ODbL) tutte le attività entro
    5 km da Pane Quotidiano: negozi, bar e ristoranti, farmacie, artigiani;
-2. toglie le catene (marchio sulla mappa o nome noto), le categorie dove MyCity non entra (elettronica, auto,
-   usato, scommesse, supermercati…), i chiusi, i doppioni, i negozi già su MyCity (sola lettura sul database) e
+2. toglie le catene (marchio sulla mappa o nome noto), i supermercati e l'ingrosso, tabacchi, scommesse, usato e
+   compro oro, finanziarie, armi ed erotico, i chiusi, i doppioni, i negozi già su MyCity (sola lettura sul database) e
    le attività già proposte (la tabella «Attività da visitare», più quelle che sulla mappa del sito sono proposte,
-   prese da un agente o con uno stato). Toglie anche forni e panetterie, contati a parte:
-   finché Pane Quotidiano è l'unico negozio vero sono suoi concorrenti (Nicola, 28/11/2026). La pasticceria resta;
-3. dà un punteggio: prima il fresco vicino al forno, poi regali, cura della persona, bar e ristoranti,
-   artigiani, altri negozi; punti in più a chi sulla mappa non ha sito o social e a chi ha un telefono;
+   prese da un agente o con uno stato). Dal 1/12/2026 (Nicola: MyCity è gratis, si inseriscono tutte le attività)
+   entrano anche elettronica, telefonia, officine e ricambi, agenzie di viaggio e chioschi, e tornano forni e
+   panetterie: dal 28/11 erano fuori come concorrenti di Pane Quotidiano;
+3. dà un punteggio, la priorità di chi vende subito su MyCity: il fresco parte da 100, regali 70, cura della persona
+   60, bar e ristoranti 45, pescheria e artigiani 35, altri 25. Poi 2 punti per ogni altra attività entro 150 m (al
+   massimo 20: un agente ne inserisce di più in un giro), 5 a chi ha il telefono, 3 a chi ha gli orari. Dal 1/12 non
+   contano più la distanza da Pane Quotidiano né il non avere sito o social (restano scritti nel «perché»);
 4. sulle prime 30 chiede il dossier all'AD (90 · Chiedi all'AD), a giri di 10 uno dopo l'altro (tre nodi in fila: il 90 aspetta la routine, e chiamate in parallelo perdono le risposte): chi è, cosa vende, cosa ci
    guadagna lui, come convincerlo, cosa proporgli. Con 30 in una sola richiesta l'AD non cercava sul web e i
    dossier tornavano vuoti (28/11/2026). Un giro fallito lascia senza dossier solo le sue 10, e il messaggio lo dice;
@@ -52,7 +55,7 @@ di persona o al telefono (art. 130 del Codice privacy; regole di WhatsApp; CONTE
 finisce in un conto (anche chi non ha nome); il tetto dei 64 KB della routine si misura in byte.
 
 **Nel Config** (si cambia ricostruendo): l'indirizzo del sito (`SITO_URL`), centro e raggio, quante a settimana (di serie 30, il massimo: Nicola, 28/11/2026),
-quante per giro dell'AD (`DOSSIER_PER_GIRO`, di serie 10), se togliere i forni (`ESCLUDI_FORNI`, di serie `true`; `false` li rimette),
+quante per giro dell'AD (`DOSSIER_PER_GIRO`, di serie 10), se togliere i forni (`ESCLUDI_FORNI`, di serie `false` dal 1/12/2026; `true` li toglie di nuovo),
 l'indirizzo di Overpass e il listino che l'AD usa nel dossier (copiato dal registro dei fatti di ad-mycity:
 `sdg.abbonamenti`, `sdg.pagamento`, `pricing.commissione`).
 
