@@ -20,6 +20,8 @@ export const NOMI = {
   analisiAttivita: "28 · Analisi di un'attività",
   consegnaScheda: "29 · Consegna la scheda scritta dall'AD",
   montatore: '31 · Montatore',
+  // 29/11/2026 — Archivia (o riapri) un cliente senza cancellare niente: il numero 32 l'ha dato l'AD nel quaderno.
+  archiviaCliente: '32 · Archivia cliente',
   chiediAllAd: "90 · Chiedi all'AD",
   // Consegna all'AD gli allegati di «Chiedi all'AD» (25/11/2026). Numero 89 dato dalla regia: i 90 sono pieni,
   // e l'89 sta subito prima del 90 con cui lavora.
