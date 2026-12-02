@@ -69,9 +69,9 @@ test('un bar senza foto né sito: quattro messaggi, il Business consigliato, i n
   assert.equal(m.length, 4, 'riepilogo + Base + Business + Premium');
   assert.match(m[0], /Consigliato: ⭐ <b>Business<\/b>/);
   assert.match(m[0], /Prodotti in catalogo: 3, senza foto: 2/);
-  assert.match(m[1], /^<b>Bozza Base<\/b> · 300 € al mese, primo mese 150 €/);
-  assert.match(m[2], /^⭐ <b>Bozza Business<\/b> · 600 € al mese, primo mese 300 €/);
-  assert.match(m[3], /^<b>Bozza Premium<\/b> · 900 € al mese, primo mese 450 €/);
+  assert.match(m[1], /^<b>Bozza Base<\/b> · 100 € al mese, primo mese 50 €/);
+  assert.match(m[2], /^⭐ <b>Bozza Business<\/b> · 200 € al mese, primo mese 100 €/);
+  assert.match(m[3], /^<b>Bozza Premium<\/b> · 300 € al mese, primo mese 150 €/);
   assert.match(dentro(m[1]), /i prodotti principali fra i 2 senza foto/, 'il Base fotografa i prodotti principali, come dice il listino');
   assert.match(dentro(m[2]), /i tuoi 2 prodotti senza foto/);
   assert.doesNotMatch(dentro(m[1]), /Si parte con un video/, 'il video al mese non è nel Base');
@@ -80,7 +80,7 @@ test('un bar senza foto né sito: quattro messaggi, il Business consigliato, i n
   assert.match(dentro(m[2]), /12 post al mese/);
   assert.match(dentro(m[3]), /20 post al mese/);
   assert.match(dentro(m[1]), /Oggi non hai un sito tutto tuo/);
-  assert.match(dentro(m[2]), /circa 20 € al giorno: l’incasso di 7 colazioni/, 'il pareggio: 600 € / 30 giorni = 20 € al giorno, colazione da 3 € → 7');
+  assert.match(dentro(m[2]), /circa 6,67 € al giorno: l’incasso di 3 colazioni/, 'il pareggio: 200 € / 30 giorni = 6,67 € al giorno, colazione da 3 € → 3');
   assert.match(dentro(m[1]), /disdici quando vuoi, con 30 giorni di preavviso/);
   for (const x of m) { tagGiusti(x); assert.ok(x.length <= 3900, 'sta in un messaggio di Telegram'); assert.doesNotMatch(x, PRIVATI); }
 });
@@ -117,7 +117,7 @@ test('i canoni si leggono dalle impostazioni del sito, con le stesse regole del 
   assert.match(m[3], /canone su richiesta/);
   assert.match(m[0], /il canone è «su richiesta»/);
   const senza = await bozze(negozio({ agenzia: guasto() }));
-  assert.match(senza[1], /300 € al mese/, 'impostazioni illeggibili: il listino, e lo dice');
+  assert.match(senza[1], /100 € al mese/, 'impostazioni illeggibili: il listino, e lo dice');
   assert.match(senza[0], /I canoni sono quelli del listino: le impostazioni del sito non si leggono \(risposta 401\)/);
 });
 
