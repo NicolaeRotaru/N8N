@@ -30,7 +30,7 @@ html,body{background:#000;overflow:hidden}
 .banda p{font:700 36px/1.3 Testo;color:color-mix(in srgb, var(--scuro) 82%, white);margin-top:14px}
 .num{font:800 300px/0.9 Titoli;color:#fff;letter-spacing:-8px;text-shadow:0 10px 30px rgba(0,0,0,.45)}
 .lab{font:800 70px/1.05 Titoli;color:#fff;text-shadow:0 6px 22px rgba(0,0,0,.55)}
-.etichetta-ai{position:absolute;left:50px;top:270px;background:rgba(0,0,0,.55);color:#fff;font:700 28px Testo;padding:10px 20px;border-radius:999px}
+.etichetta-ai{position:absolute;left:50px;top:270px;background:rgba(0,0,0,.6);color:#fff;font:700 38px Testo;padding:12px 24px;border-radius:999px}
 </style></head><body><div id="tela"></div>
 <script>
 const $=(h)=>{const d=document.createElement('div');d.innerHTML=h.trim();return d.firstChild};
@@ -99,7 +99,7 @@ function costruisci(P){
     T.append($(`<div class="abs grande" style="left:70px;right:70px;top:${P.y??330}px;color:${scuro};font-size:${P.fs??120}px">${P.titolo}</div>`));
     if(P.sotto) T.append($(`<div class="abs" style="left:74px;right:${P.foto?'500px':'80px'};top:${P.ys??780}px;font:700 44px/1.3 Testo;color:${scuro}">${P.sotto}</div>`));
     if(P.foto) T.append($(`<div class="polaroid" style="right:70px;top:${P.yf??720}px;width:360px;height:430px;transform:rotate(${P.rot??5}deg)"><img src="${FOTO(P.foto)}" style="object-position:${fx}% ${fy}%"></div>`));
-    if(P.righe) T.append($(`<div class="abs" style="left:74px;right:80px;top:${P.yl??560}px">${P.righe.map(r=>`<div style="display:flex;gap:22px;align-items:center;font:800 54px/1.15 Titoli;color:${scuro};padding:12px 0"><span style="width:58px;height:58px;border-radius:50%;background:${RUOLO[P.colore]==='accento'?'var(--secondo)':'var(--accento)'};color:${RUOLO[P.colore]==='accento'?'var(--su-secondo)':'var(--su-accento)'};display:flex;align-items:center;justify-content:center;font:800 32px Testo;flex:none">${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>`));
+    if(P.righe) T.append($(`<div class="abs" style="left:74px;right:80px;top:${P.yl??560}px">${P.righe.map(r=>`<div style="display:flex;gap:22px;align-items:center;font:800 ${P.fsr??54}px/1.15 Titoli;color:${scuro};padding:12px 0"><span style="width:58px;height:58px;border-radius:50%;background:${RUOLO[P.colore]==='accento'?'var(--secondo)':'var(--accento)'};color:${RUOLO[P.colore]==='accento'?'var(--su-secondo)':'var(--su-accento)'};display:flex;align-items:center;justify-content:center;font:800 32px Testo;flex:none">${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>`));
     if(P.cont) T.append($(`<div class="cont">${P.cont}</div>`));
     if(P.piede!==false) T.append($(`<div class="abs" style="left:74px;bottom:56px;font:700 32px Testo;color:${scuro};opacity:.92">${MARCHIO.piede}</div>`));
   }
@@ -123,7 +123,8 @@ function costruisciReel(P,T){
       <div style="font:800 76px/1.1 Titoli;margin-top:70px">${s.outro[0]}</div><div style="font:700 50px Testo;margin-top:26px;color:var(--accento)">${s.outro[1]}</div><div style="font:700 44px Testo;margin-top:18px">${s.outro[2]||''}</div></div>`));}
     T.append(g);
   });
-  T.append($(logo(820,250,200)));
+  // 5/12/2026: il logo sta sopra tutte le scene; prima le scene dopo la prima, con lo z-index più alto, lo coprivano
+  const lg=$(logo(820,250,200)); lg.style.zIndex=99; T.append(lg);
 }
 window.durata=()=>PEZZO.scene.reduce((a,s)=>a+s.d,0);
 window.render=function(t){
@@ -131,7 +132,8 @@ window.render=function(t){
   PEZZO.scene.forEach((s,i)=>{
     const a=t0, b=t0+s.d; t0=b;
     const g=document.getElementById('sc'+i);
-    const vis=i===0?(t<b+X?1:0)*(1-p(t,b,b+X)):p(t,a,a+X)*(i===PEZZO.scene.length-1?1:(1-p(t,b,b+X)));
+    // 5/12/2026: la scena che entra copre quella che esce, che resta piena; prima svanivano insieme e in mezzo passava il nero
+    const vis=i===0?1:p(t,a,a+X);
     g.style.opacity=t>=a-0.001&&t<b+X?vis:0; g.style.zIndex=i;
     const k=p(t,a,b+X);
     const im=document.getElementById('im'+i);
@@ -143,7 +145,9 @@ window.render=function(t){
     const l=document.getElementById('l'+i); if(l){l.style.opacity=q2;l.style.transform=`translateY(${L(50,0,oC(q2))}px)`;}
     const o=document.getElementById('o'+i); if(o){o.style.opacity=q;o.style.transform=`translateY(${L(80,0,oC(q))}px)`;}
   });
-  const lg=document.querySelector('#tela > .logo'); if(lg) lg.style.opacity=t>t0-PEZZO.scene[PEZZO.scene.length-1].d?0:1;
+  // senza_logo (5/12/2026): niente logo sopra una scena che non è il locale, per esempio una clip AI
+  let ta=0; const ora=PEZZO.scene.find((s)=>{ta+=s.d; return t<ta;})||PEZZO.scene[PEZZO.scene.length-1];
+  const lg=document.querySelector('#tela > .logo'); if(lg) lg.style.opacity=(t>t0-PEZZO.scene[PEZZO.scene.length-1].d||ora.senza_logo)?0:1;
 };
 
 // ---------- storie animate (circa 6 secondi) ----------
