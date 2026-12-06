@@ -63,7 +63,14 @@ for (const p of piano) {
     execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", "30", "-i", join(fr, "f%04d.jpg"), ...audio,
       "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-crf", "19", "-preset", "medium", "-movflags", "+faststart", mp4]);
     // copertina: la prima scena con numero e scritta già entrati
-    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", String(p.copertina_t ?? 1.2), "-i", mp4, "-frames:v", "1", "-q:v", "2", join(OUT, p.id + (p.tipo === "storia" ? ".jpg" : "-copertina.jpg"))]);
+    const cop = join(OUT, p.id + (p.tipo === "storia" ? ".jpg" : "-copertina.jpg"));
+    // copertina (5/12/2026): una scena fatta apposta, per esempio la foto vera con la frase del gancio; senza, un fotogramma del video
+    if (p.copertina) {
+      await page.evaluate((q) => window.costruisci(q), { tipo: "reel", scene: [{ d: 3, ...p.copertina }] });
+      await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
+      await page.evaluate(() => window.render(1.5));
+      await page.screenshot({ path: cop, type: "jpeg", quality: 92 });
+    } else execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", String(p.copertina_t ?? 1.2), "-i", mp4, "-frames:v", "1", "-q:v", "2", cop]);
     rmSync(fr, { recursive: true, force: true });
   }
   console.log("fatto", p.id, p.tipo);

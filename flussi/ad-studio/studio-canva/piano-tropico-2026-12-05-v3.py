@@ -33,7 +33,7 @@ P.append(dict(tipo="storia", formato="storia", data_ora="2026-12-06 19:00", muto
 # ---------- venerdì 11/12, 19:00 · carosello di 2 · vegetariano (riga idea del piano, che era una storia) ----------
 P.append(dict(tipo="carosello", data_ora="2026-12-11 19:00",
     slide=[dict(modello="post-testo", colore="verde", titolo="C'è un<br>vegetariano<br>nel gruppo?", fs=132, y=330, piede=False, cont="1/2",
-                sotto="Al Tropico ha otto piatti. Sfoglia →", ys=900),
+                sotto="Al Tropico ne trova otto. Sfoglia →", ys=900),
            dict(modello="post-testo", colore="chiaro", titolo="Otto piatti<br>vegetariani", fs=104, y=300, yl=560, fsr=56, cont="2/2",
                 righe=[["", "Burrito de verduras"], ["", "Vegetables burger"], ["", "Tortilla yerba buena"], ["", "Guacamole (contorno)"],
                        ["", "Quattro nachos: tipicos, del sol, palmeros e con verduras"]])],
@@ -41,13 +41,14 @@ P.append(dict(tipo="carosello", data_ora="2026-12-11 19:00",
     primo_commento="Il tuo piatto vegetariano preferito? 👇"))
 
 # ---------- mercoledì 9/12, 19:15 · reel muto · la cena di Natale (riga nuova, anticipata dal 12/12) ----------
-P.append(dict(tipo="reel", data_ora="2026-12-09 19:15", muto=True, copertina_t=3.6,
+P.append(dict(tipo="reel", data_ora="2026-12-09 19:15", muto=True,
+    copertina=dict(foto="0437v", lab="Cena di Natale:<br>avete già un posto?", y=1330, z0=1.0, z1=1.0),
     scene=[dict(clip="portico", fotogrammi=105, vel=1.0, d=2.4, lab="Cena di Natale:<br>avete già un posto?", y=1250, ai="Video creato con l'AI", senza_logo=True),
            dict(foto="0437v", d=2.6, lab="Con i colleghi<br>o con gli amici", y=1330, z0=1.0, z1=1.08),
            dict(colore="giallo", d=2.4, lab="Due sale,<br>oltre 100 posti", fs=100, y=760),
            dict(foto="T63v", d=2.6, lab="Piatti da dividere,<br>al centro del tavolo", y=1330, z0=1.0, z1=1.10),
            dict(foto="0292", fx=50, d=2.4, lab="E prima, l'aperitivo<br>dalle 18:30", y=1250, z0=1.10, z1=1.0),
-           dict(colore="nero", d=3.6, outro=["Per i gruppi, scrivici su WhatsApp", GRANDE("331 217 3684"), "Quanti siete e che giorno"])],
+           dict(colore="nero", d=3.6, outro=["Per i gruppi,<br>scrivici su WhatsApp", GRANDE("331 217 3684"), "Quanti siete e che giorno"])],
     didascalia=didasc("La cena di Natale, con i colleghi o con gli amici? 🎄\nAl Tropico ci sono due sale con oltre 100 posti, e piatti da dividere al centro del tavolo.\nPer i gruppi scrivici su WhatsApp, al 331 217 3684: dicci quanti siete e che giorno.\nL'aperitivo comincia alle 18:30. Siamo aperti da martedì a domenica, il lunedì è chiuso.\n(La prima scena, il portico con le luci, è un video creato con l'AI.)", "#cenadinatale #cenaaziendale"),
     primo_commento="Quanti siete? 👇"))
 
