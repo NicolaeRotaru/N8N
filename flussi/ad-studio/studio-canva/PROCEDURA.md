@@ -71,6 +71,13 @@ Niente per partire. Una domanda te la fa solo la sessione, e solo se manca un fa
   - negli altri giorni: un pezzo nel feed e tre storie.
 - Ogni pezzo ha una sola idea e una scritta breve, non più di 30 parole.
 - Le storie sono **animate** (Nicola, 26/11): sei secondi di video, non foto ferme.
+- **La forma della versione 3, anche senza audio** (5/12): una storia può avere `scene` come un reel, e allora va in sequenza, una frase per scena.
+  - La prima frase deve agganciare entro il primo secondo, e la chiamata è una sola, nell'ultima scena.
+  - `muto: true` toglie la traccia audio, per un video che si capisce col telefono silenzioso.
+  - Una scena può essere una clip invece di una foto: `clip: "<nome>"`, coi fotogrammi in `clip/<nome>/f0001.jpg…`, a 30 al secondo.
+  - Una clip o una foto fatta con l'AI porta `ai: "Video creato con l'AI"`, e la scritta si vede nella scena.
+  - `fs` cambia la grandezza della frase della scena, e `sotto` aggiunge una riga piccola.
+  - Esempio: `piano-tropico-2026-12-05-v3.py`.
 - Le stesse foto si usano con impaginazioni diverse: foto con nastro, testo su fondo pieno, elenco, polaroid.
 - Si leggono gli orari già occupati nel Calendario, con l'ingresso `foglio` dello stesso flusso. Un id già usato si cambia col campo `id_riga`.
 

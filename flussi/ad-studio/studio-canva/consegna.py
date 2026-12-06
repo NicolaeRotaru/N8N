@@ -79,6 +79,8 @@ elif cmd == 'righe':
     import datetime, zoneinfo
     # Il gruppo di questa consegna: va nelle note di ogni riga e lo legge il tasto «Approva tutti» (massimo 40 caratteri).
     LOTTO = re.sub('[^a-z0-9-]', '-', CLIENTE.lower())[:29].strip('-') + datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Rome')).strftime('-%m%d-%H%M')
+    # La data della consegna nelle note: prima era scritta fissa «26/11» e restava sbagliata nelle consegne dopo.
+    OGGI = datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Rome')).strftime('%-d/%-m')
     out = []
     for p in piano:
         adesso = datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Rome')).strftime('%Y-%m-%d %H:%M')
@@ -89,7 +91,7 @@ elif cmd == 'righe':
         riga = {'id': ID_RIGA[p['id']], 'cliente': CLIENTE, 'tipo': p['tipo'], 'piattaforme': 'ig+fb', 'data_ora': p['data_ora'],
                 'didascalia': p.get('didascalia', ''), 'primo_commento': p.get('primo_commento', ''), 'media': media,
                 'copertina': link(p['id'] + '-copertina.jpg') if p['tipo'] == 'reel' else '',
-                'note': f"[AD 26/11 · {chiave} {p['data_ora'][5:]}] proposta dell'AD (piano Max), impaginazioni Canva e reel · SALTA CONTROLLO AI"}
+                'note': f"[AD {OGGI} · {chiave} {p['data_ora'][5:]}] proposta dell'AD (piano Max), impaginazioni Canva e reel · SALTA CONTROLLO AI"}
         anteprima = {'file_id': reg[fs[0]], 'tipo': 'video' if fs[0].endswith('.mp4') else 'foto'}
         g = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom']
         import datetime

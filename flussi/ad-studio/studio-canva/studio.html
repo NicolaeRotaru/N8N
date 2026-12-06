@@ -30,6 +30,7 @@ html,body{background:#000;overflow:hidden}
 .banda p{font:700 36px/1.3 Testo;color:color-mix(in srgb, var(--scuro) 82%, white);margin-top:14px}
 .num{font:800 300px/0.9 Titoli;color:#fff;letter-spacing:-8px;text-shadow:0 10px 30px rgba(0,0,0,.45)}
 .lab{font:800 70px/1.05 Titoli;color:#fff;text-shadow:0 6px 22px rgba(0,0,0,.55)}
+.etichetta-ai{position:absolute;left:50px;top:270px;background:rgba(0,0,0,.6);color:#fff;font:700 38px Testo;padding:12px 24px;border-radius:999px}
 </style></head><body><div id="tela"></div>
 <script>
 const $=(h)=>{const d=document.createElement('div');d.innerHTML=h.trim();return d.firstChild};
@@ -98,26 +99,32 @@ function costruisci(P){
     T.append($(`<div class="abs grande" style="left:70px;right:70px;top:${P.y??330}px;color:${scuro};font-size:${P.fs??120}px">${P.titolo}</div>`));
     if(P.sotto) T.append($(`<div class="abs" style="left:74px;right:${P.foto?'500px':'80px'};top:${P.ys??780}px;font:700 44px/1.3 Testo;color:${scuro}">${P.sotto}</div>`));
     if(P.foto) T.append($(`<div class="polaroid" style="right:70px;top:${P.yf??720}px;width:360px;height:430px;transform:rotate(${P.rot??5}deg)"><img src="${FOTO(P.foto)}" style="object-position:${fx}% ${fy}%"></div>`));
-    if(P.righe) T.append($(`<div class="abs" style="left:74px;right:80px;top:${P.yl??560}px">${P.righe.map(r=>`<div style="display:flex;gap:22px;align-items:center;font:800 54px/1.15 Titoli;color:${scuro};padding:12px 0"><span style="width:58px;height:58px;border-radius:50%;background:${RUOLO[P.colore]==='accento'?'var(--secondo)':'var(--accento)'};color:${RUOLO[P.colore]==='accento'?'var(--su-secondo)':'var(--su-accento)'};display:flex;align-items:center;justify-content:center;font:800 32px Testo;flex:none">${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>`));
+    if(P.righe) T.append($(`<div class="abs" style="left:74px;right:80px;top:${P.yl??560}px">${P.righe.map(r=>`<div style="display:flex;gap:22px;align-items:center;font:800 ${P.fsr??54}px/1.15 Titoli;color:${scuro};padding:12px 0"><span style="width:58px;height:58px;border-radius:50%;background:${RUOLO[P.colore]==='accento'?'var(--secondo)':'var(--accento)'};color:${RUOLO[P.colore]==='accento'?'var(--su-secondo)':'var(--su-accento)'};display:flex;align-items:center;justify-content:center;font:800 32px Testo;flex:none">${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>`));
     if(P.cont) T.append($(`<div class="cont">${P.cont}</div>`));
     if(P.piede!==false) T.append($(`<div class="abs" style="left:74px;bottom:56px;font:700 32px Testo;color:${scuro};opacity:.92">${MARCHIO.piede}</div>`));
   }
-  if(P.tipo==='reel') costruisciReel(P,T);
+  if(P.tipo==='reel'||(P.tipo==='storia'&&P.scene)) costruisciReel(P,T);
 }
 // ---------- reel ----------
 function costruisciReel(P,T){
   P.scene.forEach((s,i)=>{
     const g=$(`<div class="abs scena" id="sc${i}" style="inset:0;opacity:0"></div>`);
-    if(s.foto){g.append($(`<img class="foto" id="im${i}" src="${FOTO(s.foto)}" style="object-position:${s.fx??50}% ${s.fy??50}%">`));
+    // clip (5/12/2026): una scena può essere una clip, come fotogrammi clip/<nome>/f0001.jpg… a 30 al secondo (es. una clip AI già pagata)
+    if(s.clip){g.append($(`<img class="foto" id="im${i}" src="clip/${s.clip}/f0001.jpg" style="object-position:${s.fx??50}% ${s.fy??50}%">`));
+      g.append($(`<div class="velo" style="background:linear-gradient(180deg,rgba(0,0,0,.30) 0,rgba(0,0,0,0) 30%,rgba(0,0,0,.40) 62%,rgba(0,0,0,.55) 100%)"></div>`));}
+    else if(s.foto){g.append($(`<img class="foto" id="im${i}" src="${FOTO(s.foto)}" style="object-position:${s.fx??50}% ${s.fy??50}%">`));
       g.append($(`<div class="velo" style="background:linear-gradient(180deg,rgba(0,0,0,.40) 0,rgba(0,0,0,.12) 22%,rgba(0,0,0,.50) 38%,rgba(0,0,0,.50) 62%,rgba(0,0,0,.15) 78%,rgba(0,0,0,.55) 100%)"></div>`));}
     else {g.style.background=`var(--${RUOLO[s.colore||'scuro']})`; g.style.color=testoSu(RUOLO[s.colore||'scuro']);}
     if(s.num) g.append($(`<div class="abs num" id="n${i}" style="left:0;right:0;top:${s.y??760}px;text-align:center">${s.num}</div>`));
-    if(s.lab) g.append($(`<div class="abs" id="l${i}" style="left:50px;right:50px;top:${(s.y??760)+(s.num?310:0)}px;text-align:center"><div class="nastro ${!s.foto&&RUOLO[s.colore]==='accento'?'verde':''}" style="font-size:70px">${s.lab}</div></div>`));
+    if(s.lab) g.append($(`<div class="abs" id="l${i}" style="left:50px;right:50px;top:${(s.y??760)+(s.num?310:0)}px;text-align:center"><div class="nastro ${!s.foto&&!s.clip&&RUOLO[s.colore]==='accento'?'verde':''}" style="font-size:${s.fs??70}px">${s.lab}</div>${s.sotto?`<div class="sotto" style="margin-top:34px;${!s.foto&&!s.clip?'color:inherit;text-shadow:none':''}">${s.sotto}</div>`:''}</div>`));
+    // ai (5/12/2026): la scritta che dichiara un'immagine o una clip fatta con l'AI, es. «Video creato con l'AI»
+    if(s.ai) g.append($(`<div class="etichetta-ai">${s.ai}</div>`));
     if(s.outro){g.append($(`<div class="abs" id="o${i}" style="left:0;right:0;top:420px;text-align:center"><div class="logo" style="position:relative;display:inline-block;width:620px;transform:rotate(-2deg)"><img src="${MARCHIO.logo}"></div>
       <div style="font:800 76px/1.1 Titoli;margin-top:70px">${s.outro[0]}</div><div style="font:700 50px Testo;margin-top:26px;color:var(--accento)">${s.outro[1]}</div><div style="font:700 44px Testo;margin-top:18px">${s.outro[2]||''}</div></div>`));}
     T.append(g);
   });
-  T.append($(logo(820,250,200)));
+  // 5/12/2026: il logo sta sopra tutte le scene; prima le scene dopo la prima, con lo z-index più alto, lo coprivano
+  const lg=$(logo(820,250,200)); lg.style.zIndex=99; T.append(lg);
 }
 window.durata=()=>PEZZO.scene.reduce((a,s)=>a+s.d,0);
 window.render=function(t){
@@ -125,10 +132,12 @@ window.render=function(t){
   PEZZO.scene.forEach((s,i)=>{
     const a=t0, b=t0+s.d; t0=b;
     const g=document.getElementById('sc'+i);
-    const vis=i===0?(t<b+X?1:0)*(1-p(t,b,b+X)):p(t,a,a+X)*(i===PEZZO.scene.length-1?1:(1-p(t,b,b+X)));
+    // 5/12/2026: la scena che entra copre quella che esce, che resta piena; prima svanivano insieme e in mezzo passava il nero
+    const vis=i===0?1:p(t,a,a+X);
     g.style.opacity=t>=a-0.001&&t<b+X?vis:0; g.style.zIndex=i;
     const k=p(t,a,b+X);
     const im=document.getElementById('im'+i);
+    if(im&&s.clip&&t>=a-0.001&&t<b+X){const n=s.fotogrammi||90, f=1+Math.min(n-1,Math.max(0,Math.floor((t-a)*30*(s.vel??1)))); const src=`clip/${s.clip}/f${String(f).padStart(4,'0')}.jpg`; if(!im.src.endsWith(src)) im.src=src;}
     if(im){const z=L(s.z0??1.0,s.z1??1.12,k), dx=L(s.dx0??0,s.dx1??0,k), dy=L(s.dy0??0,s.dy1??0,k); im.style.transform=`translate(${dx}px,${dy}px) scale(${z})`;}
     const q=p(t,a+0.15,a+0.55);
     const n=document.getElementById('n'+i); if(n){n.style.opacity=cl(q*1.5,0,1);n.style.transform=`scale(${L(.6,1,oB(q))})`;}
@@ -136,7 +145,9 @@ window.render=function(t){
     const l=document.getElementById('l'+i); if(l){l.style.opacity=q2;l.style.transform=`translateY(${L(50,0,oC(q2))}px)`;}
     const o=document.getElementById('o'+i); if(o){o.style.opacity=q;o.style.transform=`translateY(${L(80,0,oC(q))}px)`;}
   });
-  const lg=document.querySelector('#tela > .logo'); if(lg) lg.style.opacity=t>t0-PEZZO.scene[PEZZO.scene.length-1].d?0:1;
+  // senza_logo (5/12/2026): niente logo sopra una scena che non è il locale, per esempio una clip AI
+  let ta=0; const ora=PEZZO.scene.find((s)=>{ta+=s.d; return t<ta;})||PEZZO.scene[PEZZO.scene.length-1];
+  const lg=document.querySelector('#tela > .logo'); if(lg) lg.style.opacity=(t>t0-PEZZO.scene[PEZZO.scene.length-1].d||ora.senza_logo)?0:1;
 };
 
 // ---------- storie animate (circa 6 secondi) ----------
