@@ -13,7 +13,7 @@ const ESITO = leggi('componi-esito.js');
 const ID = '3f2b8c1e-0a4d-4e5f-9a7b-1c2d3e4f5a6b';
 const corpo = (extra = {}) => ({ lavoro_id: ID, chi: 'tech', esperto: 'tech', squadra: false, compito: "[ufficio] Compito di Nicola per «tech»\n\nIl compito:\nTrova il bug", ritorno: 'https://ad-mycity.vercel.app/api/ufficio/compito/esito', fonte: 'pannello', ...extra });
 const controlla_ = async (body, PANNELLO_URL = '') =>
-  (await eseguiCodice(CONTROLLA, { nodi: { Config: [{ json: { PANNELLO_URL } }], 'Dal Pannello': [{ json: { body } }] } }))[0].json;
+  (await eseguiCodice(CONTROLLA, { nodi: { Config: [{ json: { PANNELLO_URL } }], 'Dal Pannello': [{ json: { body } }] }, nascondi: ['URL', 'URLSearchParams'] }))[0].json;
 
 test('un compito giusto diventa un lavoro per «90 · Chiedi all\'AD», con l\'id che lo rende unico', async () => {
   const c = await controlla_(corpo());
@@ -29,6 +29,10 @@ test('il ritorno va solo alla rotta dell\'esito in https, e al PANNELLO_URL se i
   }
   assert.equal((await controlla_(corpo(), 'https://altro.vercel.app')).valido, false);
   assert.equal((await controlla_(corpo(), 'https://ad-mycity.vercel.app')).valido, true);
+  const buono = await controlla_(corpo());
+  assert.equal(buono.valido, true, buono.motivo);
+  assert.equal(buono.ritorno, 'https://ad-mycity.vercel.app/api/ufficio/compito/esito');
+  assert.equal((await controlla_(corpo(), 'https://ad-mycity.vercel.app/')).valido, true, 'PANNELLO_URL con la barra finale');
 });
 
 test('id storto, testo che non è dell\'ufficio o troppo lungo: rifiutato', async () => {

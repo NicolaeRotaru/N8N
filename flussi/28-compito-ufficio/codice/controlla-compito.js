@@ -16,14 +16,21 @@ if (!UUID.test(lavoro_id)) return no('lavoro_id mancante o storto');
 const compito = testo(b.compito);
 if (!compito.startsWith('[ufficio] ')) return no('non è un compito dell\'ufficio');
 if (byteDi(compito) > 48000) return no('compito troppo lungo per la routine (oltre 48 KB)');
-let ritorno;
-try { ritorno = new URL(testo(b.ritorno)); } catch (e) { return no('ritorno non leggibile'); }
-if (ritorno.protocol !== 'https:' || ritorno.pathname !== '/api/ufficio/compito/esito' || ritorno.search || ritorno.username || ritorno.password) return no('ritorno non è la rotta dell\'esito del Pannello in https');
+// Nel nodo Code di n8n `URL` non esiste (provato l'8/12/2026: ogni compito tornava «ritorno non leggibile»):
+// l'indirizzo si legge a mano. Niente utente/password (la @ non passa), niente query, niente frammento.
+const leggiIndirizzo = (s) => {
+  const m = /^(https?):\/\/([a-z0-9.-]+(?::[0-9]{1,5})?)(\/[^?#\s@]*)?$/i.exec(s);
+  if (!m) return null;
+  const origin = `${m[1].toLowerCase()}://${m[2].toLowerCase()}`;
+  return { protocol: `${m[1].toLowerCase()}:`, origin, pathname: m[3] || '/', href: origin + (m[3] || '/') };
+};
+const ritorno = leggiIndirizzo(testo(b.ritorno));
+if (!ritorno) return no('ritorno non leggibile');
+if (ritorno.protocol !== 'https:' || ritorno.pathname !== '/api/ufficio/compito/esito') return no('ritorno non è la rotta dell\'esito del Pannello in https');
 const fisso = testo(cfg.PANNELLO_URL);
 if (fisso) {
-  let atteso = null;
-  try { atteso = new URL(fisso).origin; } catch (e) { /* Config storto: si rifiuta sotto */ }
-  if (ritorno.origin !== atteso) return no('ritorno su un indirizzo diverso dal PANNELLO_URL del Config');
+  const atteso = leggiIndirizzo(fisso.replace(/\/+$/, ''));
+  if (!atteso || ritorno.origin !== atteso.origin) return no('ritorno su un indirizzo diverso dal PANNELLO_URL del Config');
 }
 const chi = testo(b.chi) || 'AD';
 
@@ -40,7 +47,7 @@ const istruzioni = [
 return [{ json: {
   valido: true,
   lavoro_id,
-  ritorno: ritorno.toString(),
+  ritorno: ritorno.href,
   job: {
     flusso: "28 · Compito dall'Ufficio",
     compito: istruzioni,

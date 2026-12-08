@@ -5,7 +5,9 @@
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
-export async function eseguiCodice(codice, { input = [{ json: {} }], nodi = {}, statico = {}, execution = { resumeUrl: 'https://n8n-shdy.sliplane.app/webhook-waiting/1?signature=x' } } = {}) {
+// `nascondi`: nomi che nel nodo Code di n8n NON esistono anche se Node li ha (8/12/2026: `URL` manca, e il 28 rifiutava
+// ogni compito con «ritorno non leggibile» mentre qui le prove passavano). Si passano come parametri vuoti.
+export async function eseguiCodice(codice, { input = [{ json: {} }], nodi = {}, statico = {}, execution = { resumeUrl: 'https://n8n-shdy.sliplane.app/webhook-waiting/1?signature=x' }, nascondi = [] } = {}) {
   const $ = (nome) => {
     const voci = nodi[nome];
     if (voci === undefined) {
@@ -14,6 +16,6 @@ export async function eseguiCodice(codice, { input = [{ json: {} }], nodi = {}, 
     return { isExecuted: true, first: () => voci[0], last: () => voci[voci.length - 1], all: () => voci };
   };
   const $input = { first: () => input[0], last: () => input[input.length - 1], all: () => input };
-  const fn = new AsyncFunction('$', '$input', '$getWorkflowStaticData', '$execution', codice);
-  return fn($, $input, () => statico, execution);
+  const fn = new AsyncFunction('$', '$input', '$getWorkflowStaticData', '$execution', ...nascondi, codice);
+  return fn($, $input, () => statico, execution, ...nascondi.map(() => undefined));
 }
