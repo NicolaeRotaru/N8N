@@ -268,6 +268,30 @@ N8N_API_KEY=… node flussi/17-analisi-marketplace/costruisci.mjs --manda --mark
 **Per accenderlo:** in n8n apri la credenziale «Supabase MyCity - Marketplace (lettura)», incolla la
 chiave del database di MyCity (la stessa che l'AD usa come `MARKETPLACE_SUPABASE_KEY`), poi accendi il flusso.
 
+## 28 · Compito dall'Ufficio — i compiti del Pannello li fa l'AD sul piano Max
+
+**A cosa serve.** Nicola dà un compito a un senior dall'ufficio del Pannello (ad-mycity, pagina `/ufficio`). Il server
+dell'AD è spento per sempre dal 24/11, quindi la coda dei lavori non la prende nessuno: il compito passa da qui e lo fa
+la routine «Chiedi all'AD» sul piano Max. Nato l'8/12/2026 su richiesta di Nicola («quella che mi consigli»).
+
+**Come lavora.** Il Pannello scrive la riga nella coda e manda `{ lavoro_id, chi, esperto, squadra, compito, ritorno }`
+al webhook `mycity-compito-ufficio`, col segreto in `x-mycity-segreto`. Il flusso controlla la forma (l'id, il testo che
+comincia con `[ufficio]`, al massimo 48 KB, il ritorno che deve essere `https://…/api/ufficio/compito/esito`), risponde
+subito «preso» (202), chiama «90 · Chiedi all'AD» e aspetta fino a 15 minuti, poi rimanda al Pannello
+`{ lavoro_id, ok, risultato, avvisi, errore }` con lo stesso segreto. La riga nel Pannello diventa «fatto» o «errore».
+
+**Per accenderlo.**
+1. Un segreto lungo (almeno 24 caratteri), per esempio `openssl rand -hex 32`.
+2. Su Vercel, progetto ad-mycity: `N8N_COMPITI_SEGRETO` = quel segreto. `N8N_COMPITI_URL` serve solo se l'indirizzo del
+   webhook non è `https://n8n-shdy.sliplane.app/webhook/mycity-compito-ufficio`.
+3. Su n8n: `node flussi/28-compito-ufficio/costruisci.mjs --manda` (con `N8N_API_KEY`), oppure `--scrivi 28.json` e
+   «Import from file». Nella credenziale «MyCity - Segreto compiti dell'Ufficio» (Header Auth) il nome è
+   `x-mycity-segreto` e il valore è lo stesso segreto. Poi si accende il flusso.
+
+Senza il segreto su Vercel il Pannello non manda niente e il compito resta in coda come prima. `PANNELLO_URL` nel Config,
+se riempito, blocca il ritorno a quell'indirizzo soltanto. Ogni compito conta nel tetto di «Chiedi all'AD» (40 al giorno,
+25 all'ora). Le prove: `test/28-compito-ufficio.test.mjs`.
+
 ## Chiedi all'AD · niente più API di Claude a pagamento
 
 **Perché.** Decisione di Nicola del 24/11/2026: nessun flusso n8n acceso chiama più l'API di Claude a
