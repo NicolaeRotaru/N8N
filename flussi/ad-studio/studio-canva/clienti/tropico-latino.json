@@ -14,7 +14,7 @@
   "piede": "Via Mazzini 77/A, Piacenza · 0523 335932",
   "chiusura_didascalia": "📍 Via Mazzini 77/A, Piacenza\n📞 Prenota: 0523 335932",
   "hashtag": "#eltropicolatino #piacenza",
-  "fatti": "Aperitivo dalle 18:30 da martedì a domenica; cucina 19:00-23:00, venerdì e sabato fino alle 23:30; aperto fino all'1 (ven-sab fino alle 2); lunedì chiuso. Dal 1992, due sale, oltre 100 posti. Telefono solo fisso. Menu: eltropicolatino.it/menu.html. Niente prezzi nelle grafiche; non dare nomi ai piatti e ai drink delle foto se il cliente o Nicola non li hanno confermati in «foto_confermate».",
+  "fatti": "Aperitivo dalle 18:30 da martedì a domenica; cucina 19:00-23:00, venerdì e sabato fino alle 23:30; aperto fino all'1 (ven-sab fino alle 2); lunedì chiuso, tranne i lunedì 14, 21 e 28 dicembre 2026: aperto 18:30-23:00, cucina 18:30-23:00 (Nicola, 8/12/2026 00:3x; registro-fatti dell'AD, clienti.tropico-lunedi-dicembre). Dal 1992, due sale, oltre 100 posti. Telefono fisso 0523 335932 e WhatsApp 331 217 3684, che serve anche a prenotare (sito, letto il 5/12/2026). Menu: eltropicolatino.it/menu.html. Niente prezzi nelle grafiche; non dare nomi ai piatti e ai drink delle foto se il cliente o Nicola non li hanno confermati in «foto_confermate».",
   "foto_confermate": {
     "_nota": "Cosa c'è davvero in ogni foto, solo se lo ha detto il cliente o Nicola. Un nome di piatto o di drink scritto SOPRA una foto deve stare in «è», se no controlla-nomi.py si ferma. «non_è» blocca un nome sbagliato già capitato.",
     "0307": { "è": "margarita frozen alla fragola, in caraffa", "non_è": ["sangria"], "fonte": "Nicola, 27/11/2026 21:48", "nelle_grafiche": "solo «margarita frozen», senza «alla fragola»: appesantisce la frase (Nicola, 27/11/2026 ~22:35)" }
