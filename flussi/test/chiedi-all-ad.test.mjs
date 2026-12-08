@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
-import { costruisci, controlla, PARTI, ASPETTA, URL_ROUTINE } from '../chiedi-all-ad/costruisci.mjs';
+import { costruisci, controlla, PARTI, ASPETTA, URL_ROUTINE, VARIANTI } from '../chiedi-all-ad/costruisci.mjs';
 
 const leggi = (nome) => readFileSync(new URL(`../chiedi-all-ad/codice/${nome}`, import.meta.url), 'utf8');
 const PREPARA = leggi('prepara-lavoro.js');
@@ -140,4 +140,22 @@ test('il flusso costruito: attesa con tempo massimo, nessuna chiamata a pagament
   assert.deepEqual(controlla(costruisci({ chiave: 'c' })), [], 'in prova l\'id della routine può mancare');
   assert.ok(controlla(costruisci({ chiave: 'c', vero: true })).some((p) => /routine/.test(p)));
   assert.ok(controlla(costruisci({ routine: 'trig_a' })).some((p) => /credenziale/.test(p)));
+});
+
+test("la versione per l'Ufficio è un flusso a parte: altro nome, altra chiave, mezz'ora di attesa; il 90 non cambia", () => {
+  const cfg = (w) => Object.fromEntries(w.nodes.find((n) => n.name === 'Config').parameters.assignments.assignments.map((a) => [a.name, a.value]));
+  const ad = costruisci({ routine: 'trig_abc', chiave: 'cred1', vero: true });
+  const uff = costruisci({ routine: 'trig_def', chiave: 'cred2', vero: true, variante: 'ufficio' });
+  assert.deepEqual(controlla(uff), []);
+  assert.equal(ad.name, "90 · Chiedi all'AD");
+  assert.equal(uff.name, "91 · Chiedi all'AD per l'Ufficio");
+  assert.equal(cfg(ad).ATTESA_MINUTI, 15);
+  assert.equal(cfg(uff).ATTESA_MINUTI, 30);
+  assert.equal(cfg(uff).ROUTINE_ID, 'trig_def');
+  const chiave = (w) => w.nodes.find((n) => n.name === PARTI).credentials.httpHeaderAuth.name;
+  assert.equal(chiave(ad), "Chiedi all'AD - chiave della routine");
+  assert.equal(chiave(uff), VARIANTI.ufficio.chiave);
+  assert.notEqual(chiave(uff), chiave(ad), 'una chiave per routine: chi ha la chiave del 90 non fa partire la routine coi repository');
+  assert.match(uff.nodes.find((n) => n.name === 'Nota · Leggimi').parameters.content, /Solo per l'Ufficio/);
+  assert.throws(() => costruisci({ variante: 'sconosciuta' }), /variante/);
 });

@@ -24,6 +24,9 @@
 //   --routine  l'id della routine; con --manda, se manca, si tiene quello del flusso già su n8n
 //   --chiave   l'id della credenziale con la chiave; con --manda, se manca, si tiene quella del flusso su
 //              n8n, oppure si crea la credenziale vuota da riempire (senza la chiave vera)
+//   --ufficio  costruisce «91 · Chiedi all'AD per l'Ufficio» invece del 90: stesso flusso, ma un'altra routine
+//              (coi repository, i senior e il database in lettura), un'altra chiave e un'attesa di 30 minuti.
+//              Lo chiama solo il «28 · Compito dall'Ufficio» (Nicola, 8/12/2026: «A»).
 
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -33,6 +36,16 @@ import { NOMI, trovaFlusso } from '../nomi.mjs';
 
 export const NOME_CHIEDI = NOMI.chiediAllAd; // trovaFlusso trova anche il nome di prima, «Chiedi all'AD»
 export const NOME_CHIAVE = "Chiedi all'AD - chiave della routine";
+/**
+ * Le due versioni dello stesso flusso. «ad» è il 90, che chiamano i flussi che leggono le pagine web: la sua routine
+ * usa solo pochi strumenti. «ufficio» è il 91, per i compiti dell'Ufficio: la sua routine ha i repository ad-mycity e
+ * mycity, affida il lavoro ai senior e legge il database senza scriverci. Ognuna ha la sua routine, la sua chiave e
+ * i suoi tetti; i senior sul modello grande ci mettono di più, per questo il 91 aspetta 30 minuti.
+ */
+export const VARIANTI = {
+  ad: { nome: NOME_CHIEDI, chiave: NOME_CHIAVE, routine: "«Chiedi all'AD»", attesa: 15 },
+  ufficio: { nome: NOMI.chiediAllAdUfficio, chiave: "Chiedi all'AD per l'Ufficio - chiave della routine", routine: "«Compiti dell'Ufficio»", attesa: 30 },
+};
 export const URL_ROUTINE = 'https://api.anthropic.com/v1/claude_code/routines/';
 export const PARTI = 'Fai partire la routine';
 export const ASPETTA = 'Aspetta la risposta';
@@ -43,7 +56,9 @@ const COLONNE = [['impronta', 'string'], ['corsa', 'string'], ['scade', 'number'
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (nome) => readFileSync(join(QUI, 'codice', nome), 'utf8');
 
-export function costruisci({ routine, chiave, vero = false, webhookId, errori, tabellaId } = {}) {
+export function costruisci({ routine, chiave, vero = false, webhookId, errori, tabellaId, variante = 'ad' } = {}) {
+  const v = VARIANTI[variante];
+  if (!v) throw new Error(`variante sconosciuta: ${variante}`);
   // La tabella degli allegati per id quando lo si conosce (con --manda), altrimenti per nome (vedi allegati.mjs).
   const tabella = () => (tabellaId ? { __rl: true, mode: 'id', value: tabellaId, cachedResultName: TABELLA_ALLEGATI } : { __rl: true, mode: 'name', value: TABELLA_ALLEGATI });
   const pos = (i, riga = 0) => [i * 240, riga * 200];
@@ -64,7 +79,7 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
         ['TETTO_GIORNO', 40],
         // La routine accetta 30 partenze all'ora: se ne usano al massimo 25, il resto è riserva.
         ['TETTO_ORA', 25],
-        ['ATTESA_MINUTI', 15],
+        ['ATTESA_MINUTI', v.attesa],
         ['PROVA_ATTESA_MINUTI', 2],
         // Dove l'AD scarica gli allegati (flusso «Allegati per l'AD»): il gettone va dopo «?g=».
         ['ALLEGATI_URL', URL_ALLEGATI],
@@ -121,7 +136,7 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
         ] },
         sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.corpo) }}',
         options: { response: { response: { fullResponse: true, neverError: true } }, timeout: 30000 } },
-      credentials: { httpHeaderAuth: chiave ? { id: chiave, name: NOME_CHIAVE } : { id: 'DA_IMPOSTARE', name: NOME_CHIAVE } } },
+      credentials: { httpHeaderAuth: chiave ? { id: chiave, name: v.chiave } : { id: 'DA_IMPOSTARE', name: v.chiave } } },
     { id: randomUUID(), name: 'Partita?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(6, -2),
       parameters: se('={{ Number($json.statusCode) >= 200 && Number($json.statusCode) < 300 }}') },
     { id: randomUUID(), name: ASPETTA, type: 'n8n-nodes-base.wait', typeVersion: 1.1, position: pos(7, -1), webhookId: webhookId || randomUUID(),
@@ -155,9 +170,10 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
 
   nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -760],
     parameters: { width: 820, height: 460, content: [
-      "## Chiedi all'AD",
+      `## ${v.nome}`,
       '',
-      "**Cosa fa.** Fa fare il lavoro con l'IA all'AD col piano Max, attraverso la routine «Chiedi all'AD», al posto dell'API di Claude a pagamento (Nicola, 24/11/2026). Lo chiamano gli altri flussi con «Esegui un flusso», una volta per tutti gli elementi.",
+      `**Cosa fa.** Fa fare il lavoro con l'IA all'AD col piano Max, attraverso la routine ${v.routine}, al posto dell'API di Claude a pagamento (Nicola, 24/11/2026). Lo chiamano gli altri flussi con «Esegui un flusso», una volta per tutti gli elementi.`,
+      ...(variante === 'ufficio' ? ['', "**Solo per l'Ufficio.** Lo chiama il «28 · Compito dall'Ufficio». La sua routine ha i repository ad-mycity e mycity, affida il lavoro ai senior e legge il database senza scriverci (Nicola, 8/12/2026: «A»). Gli altri flussi restano sul «90 · Chiedi all'AD»."] : []),
       '',
       '**Riceve** uno o più lavori `{ flusso, compito, dati, schema }`. Più lavori = una corsa sola. **Restituisce** un elemento per lavoro: `{ ok, flusso, risultato, avvisi, errore, dalla_memoria, prova }`.',
       '',
@@ -165,13 +181,13 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
       '',
       '**MODALITA = prova**: la routine non parte; il flusso aspetta PROVA_ATTESA_MINUTI e torna con `prova = true`.',
       '',
-      "**La chiave** sta nella credenziale «Chiedi all'AD - chiave della routine» (Header Auth: nome `Authorization`, valore `Bearer <chiave>`). La chiave si crea dalla pagina web della routine, e si incolla solo lì.",
+      `**La chiave** sta nella credenziale «${v.chiave}» (Header Auth: nome \`Authorization\`, valore \`Bearer <chiave>\`). La chiave si crea dalla pagina web della routine ${v.routine}, e si incolla solo lì.`,
       '',
       '**Generato** da `N8N/flussi/chiedi-all-ad/costruisci.mjs`: le modifiche vanno fatte lì.',
     ].join('\n') } });
 
   return {
-    name: NOME_CHIEDI, nodes: nodi, connections: collega,
+    name: v.nome, nodes: nodi, connections: collega,
     // Le corse non si salvano, né riuscite (regia, 25/11) né fallite (collaudo degli allegati, 25/11): nei dati del
     // trigger arrivano cataloghi e foto dei clienti, che resterebbero nello storico di n8n per 14 giorni. Quando una
     // corsa si rompe, l'avviso parte lo stesso dal «99 · Avvisi errori» (senza i dati).
@@ -203,6 +219,7 @@ export function controlla(w) {
   if (cfg.MODALITA === 'vero' && !/^trig_[A-Za-z0-9]+$/.test(String(cfg.ROUTINE_ID))) problemi.push('manca l\'id della routine');
   if (!(cfg.TETTO_ORA > 0 && cfg.TETTO_ORA < 30)) problemi.push('TETTO_ORA deve stare sotto le 30 partenze all\'ora della routine');
   if (!(cfg.TETTO_GIORNO > 0 && cfg.TETTO_GIORNO <= 40)) problemi.push('TETTO_GIORNO al massimo 40');
+  if (!(cfg.ATTESA_MINUTI > 0 && cfg.ATTESA_MINUTI <= 30)) problemi.push('ATTESA_MINUTI fra 1 e 30');
   const aspetta = w.nodes.find((n) => n.name === ASPETTA);
   if (!aspetta || aspetta.parameters.resume !== 'webhook' || aspetta.parameters.limitWaitTime !== true) problemi.push("l'attesa deve avere un tempo massimo");
   if (w.connections[PARTI]?.main?.[0]?.[0]?.node !== 'Partita?') problemi.push('dopo la partenza manca il controllo «Partita?»');
@@ -221,21 +238,23 @@ async function principale(argv) {
   const valore = (nome) => { const i = argv.indexOf(nome); return i >= 0 ? argv[i + 1] : undefined; };
   // MODALITA: --vero o --prova la cambiano; senza, si tiene quella del flusso già su n8n (di serie prova).
   const scelta = argv.includes('--vero') ? true : argv.includes('--prova') ? false : undefined;
-  let pezzi = { routine: valore('--routine'), chiave: valore('--chiave'), vero: scelta ?? false };
+  const variante = argv.includes('--ufficio') ? 'ufficio' : 'ad';
+  const v = VARIANTI[variante];
+  let pezzi = { routine: valore('--routine'), chiave: valore('--chiave'), vero: scelta ?? false, variante };
   let api = null;
   if (argv.includes('--manda')) {
     api = await import('../n8n-api.mjs');
     const tutti = await api.elencoFlussi();
-    const gia = trovaFlusso(tutti, NOME_CHIEDI);
+    const gia = trovaFlusso(tutti, v.nome);
     const vecchio = gia ? await api.leggiFlusso(gia.id) : null;
     const nodo = (nome) => vecchio?.nodes?.find((n) => n.name === nome);
     const vecchiaRoutine = nodo('Config')?.parameters?.assignments?.assignments?.find((a) => a.name === 'ROUTINE_ID')?.value;
     let chiave = pezzi.chiave || nodo(PARTI)?.credentials?.httpHeaderAuth?.id;
     if (!chiave || chiave === 'DA_IMPOSTARE') {
       // La credenziale si crea vuota: la chiave vera la incolla Nicola in n8n, mai qui.
-      const creata = await api.creaCredenziale(NOME_CHIAVE, 'httpHeaderAuth', { name: 'Authorization', value: 'Bearer INCOLLA-QUI-LA-CHIAVE-DELLA-ROUTINE' });
+      const creata = await api.creaCredenziale(v.chiave, 'httpHeaderAuth', { name: 'Authorization', value: 'Bearer INCOLLA-QUI-LA-CHIAVE-DELLA-ROUTINE' });
       chiave = creata.id;
-      console.log(`Creata la credenziale «${NOME_CHIAVE}» (id ${chiave}): ci va incollata la chiave della routine.`);
+      console.log(`Creata la credenziale «${v.chiave}» (id ${chiave}): ci va incollata la chiave della routine ${v.routine}.`);
     }
     const vecchiaModalita = nodo('Config')?.parameters?.assignments?.assignments?.find((a) => a.name === 'MODALITA')?.value;
     pezzi = { ...pezzi, vero: scelta ?? vecchiaModalita === 'vero', chiave, routine: pezzi.routine || (vecchiaRoutine !== 'DA_IMPOSTARE' ? vecchiaRoutine : undefined),
@@ -248,8 +267,8 @@ async function principale(argv) {
   const w = costruisci(pezzi);
   if (valore('--scrivi')) writeFileSync(valore('--scrivi'), JSON.stringify(w, null, 2));
   const problemi = controlla(w).filter((p) => argv.includes('--manda') || !/credenziale/.test(p));
-  if (problemi.length) { console.error('«Chiedi all\'AD» non va bene:\n- ' + problemi.join('\n- ')); process.exit(1); }
-  console.log(`«Chiedi all'AD» costruito: ${w.nodes.length} nodi, MODALITA = ${pezzi.vero ? 'vero' : 'prova'}, controlli a posto.`);
+  if (problemi.length) { console.error(`«${v.nome}» non va bene:\n- ` + problemi.join('\n- ')); process.exit(1); }
+  console.log(`«${v.nome}» costruito: ${w.nodes.length} nodi, MODALITA = ${pezzi.vero ? 'vero' : 'prova'}, controlli a posto.`);
   if (api) {
     const esito = await api.creaOAggiorna(w);
     console.log(`${esito.creato ? 'Creato' : 'Aggiornato'} su n8n: id ${esito.id}, ${esito.attivo ? 'ACCESO' : 'spento'}.`);
