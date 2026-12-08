@@ -1,5 +1,5 @@
 // 28 · Compito dall'Ufficio · Componi l'esito
-// Da quello che torna da «Chiedi all'AD» (il 91, o il 90) ({ ok, risultato, avvisi, errore, prova }) al corpo che va al Pannello
+// Da quello che torna da «Chiedi all'AD» (il 90b, o il 90) ({ ok, risultato, avvisi, errore, prova }) al corpo che va al Pannello
 // ({ lavoro_id, ok, risultato, avvisi, errore }). Quello che scrive l'AD è un dato: si passa, non si esegue.
 const c = $('Controlla il compito').first().json;
 const r = $input.first().json || {};

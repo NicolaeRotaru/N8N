@@ -24,7 +24,7 @@
 //   --routine  l'id della routine; con --manda, se manca, si tiene quello del flusso già su n8n
 //   --chiave   l'id della credenziale con la chiave; con --manda, se manca, si tiene quella del flusso su
 //              n8n, oppure si crea la credenziale vuota da riempire (senza la chiave vera)
-//   --ufficio  costruisce «91 · Chiedi all'AD per l'Ufficio» invece del 90: stesso flusso, ma un'altra routine
+//   --ufficio  costruisce «90b · Chiedi all'AD per l'Ufficio» invece del 90: stesso flusso, ma un'altra routine
 //              (coi repository, i senior e il database in lettura), un'altra chiave e un'attesa di 30 minuti.
 //              Lo chiama solo il «28 · Compito dall'Ufficio» (Nicola, 8/12/2026: «A»).
 
@@ -38,13 +38,16 @@ export const NOME_CHIEDI = NOMI.chiediAllAd; // trovaFlusso trova anche il nome 
 export const NOME_CHIAVE = "Chiedi all'AD - chiave della routine";
 /**
  * Le due versioni dello stesso flusso. «ad» è il 90, che chiamano i flussi che leggono le pagine web: la sua routine
- * usa solo pochi strumenti. «ufficio» è il 91, per i compiti dell'Ufficio: la sua routine ha i repository ad-mycity e
+ * usa solo pochi strumenti. «ufficio» è il 90b, per i compiti dell'Ufficio: la sua routine ha i repository ad-mycity e
  * mycity, affida il lavoro ai senior e legge il database senza scriverci. Ognuna ha la sua routine, la sua chiave e
- * i suoi tetti; i senior sul modello grande ci mettono di più, per questo il 91 aspetta 30 minuti.
+ * i suoi tetti; i senior sul modello grande ci mettono di più, per questo il 90b aspetta 30 minuti.
+ * La soglia degli allegati (ALLEGATI_SOGLIA_MB) la conta ogni flusso per sé: insieme possono arrivare al doppio.
+ * Titolo e frasi della nota del 90 restano quelli di prima (titolo, frase della chiave), per non toccarlo.
  */
 export const VARIANTI = {
-  ad: { nome: NOME_CHIEDI, chiave: NOME_CHIAVE, routine: "«Chiedi all'AD»", attesa: 15 },
-  ufficio: { nome: NOMI.chiediAllAdUfficio, chiave: "Chiedi all'AD per l'Ufficio - chiave della routine", routine: "«Compiti dell'Ufficio»", attesa: 30 },
+  ad: { nome: NOME_CHIEDI, titolo: "Chiedi all'AD", chiave: NOME_CHIAVE, routine: "«Chiedi all'AD»", pagina: 'della routine', attesa: 15 },
+  ufficio: { nome: NOMI.chiediAllAdUfficio, titolo: NOMI.chiediAllAdUfficio, chiave: "Chiedi all'AD per l'Ufficio - chiave della routine",
+    routine: "«Compiti dell'Ufficio»", pagina: "della routine «Compiti dell'Ufficio»", attesa: 30 },
 };
 export const URL_ROUTINE = 'https://api.anthropic.com/v1/claude_code/routines/';
 export const PARTI = 'Fai partire la routine';
@@ -170,7 +173,7 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
 
   nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -760],
     parameters: { width: 820, height: 460, content: [
-      `## ${v.nome}`,
+      `## ${v.titolo}`,
       '',
       `**Cosa fa.** Fa fare il lavoro con l'IA all'AD col piano Max, attraverso la routine ${v.routine}, al posto dell'API di Claude a pagamento (Nicola, 24/11/2026). Lo chiamano gli altri flussi con «Esegui un flusso», una volta per tutti gli elementi.`,
       ...(variante === 'ufficio' ? ['', "**Solo per l'Ufficio.** Lo chiama il «28 · Compito dall'Ufficio». La sua routine ha i repository ad-mycity e mycity, affida il lavoro ai senior e legge il database senza scriverci (Nicola, 8/12/2026: «A»). Gli altri flussi restano sul «90 · Chiedi all'AD»."] : []),
@@ -181,7 +184,7 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
       '',
       '**MODALITA = prova**: la routine non parte; il flusso aspetta PROVA_ATTESA_MINUTI e torna con `prova = true`.',
       '',
-      `**La chiave** sta nella credenziale «${v.chiave}» (Header Auth: nome \`Authorization\`, valore \`Bearer <chiave>\`). La chiave si crea dalla pagina web della routine ${v.routine}, e si incolla solo lì.`,
+      `**La chiave** sta nella credenziale «${v.chiave}» (Header Auth: nome \`Authorization\`, valore \`Bearer <chiave>\`). La chiave si crea dalla pagina web ${v.pagina}, e si incolla solo lì.`,
       '',
       '**Generato** da `N8N/flussi/chiedi-all-ad/costruisci.mjs`: le modifiche vanno fatte lì.',
     ].join('\n') } });
@@ -250,14 +253,20 @@ async function principale(argv) {
     const nodo = (nome) => vecchio?.nodes?.find((n) => n.name === nome);
     const vecchiaRoutine = nodo('Config')?.parameters?.assignments?.assignments?.find((a) => a.name === 'ROUTINE_ID')?.value;
     let chiave = pezzi.chiave || nodo(PARTI)?.credentials?.httpHeaderAuth?.id;
+    // Prima i controlli, poi la credenziale: se il flusso non va bene (es. --vero senza --routine) non si lascia su n8n
+    // una credenziale vuota in più a ogni tentativo (collaudo dell'8/12).
+    const vecchiaModalita = nodo('Config')?.parameters?.assignments?.assignments?.find((a) => a.name === 'MODALITA')?.value;
+    const routine = pezzi.routine || (vecchiaRoutine !== 'DA_IMPOSTARE' ? vecchiaRoutine : undefined);
+    const primaProva = controlla(costruisci({ ...pezzi, vero: scelta ?? vecchiaModalita === 'vero', routine, chiave: chiave || 'da-creare' }))
+      .filter((p) => !/credenziale/.test(p));
+    if (primaProva.length) { console.error(`«${v.nome}» non va bene, niente è stato creato:\n- ` + primaProva.join('\n- ')); process.exit(1); }
     if (!chiave || chiave === 'DA_IMPOSTARE') {
       // La credenziale si crea vuota: la chiave vera la incolla Nicola in n8n, mai qui.
       const creata = await api.creaCredenziale(v.chiave, 'httpHeaderAuth', { name: 'Authorization', value: 'Bearer INCOLLA-QUI-LA-CHIAVE-DELLA-ROUTINE' });
       chiave = creata.id;
       console.log(`Creata la credenziale «${v.chiave}» (id ${chiave}): ci va incollata la chiave della routine ${v.routine}.`);
     }
-    const vecchiaModalita = nodo('Config')?.parameters?.assignments?.assignments?.find((a) => a.name === 'MODALITA')?.value;
-    pezzi = { ...pezzi, vero: scelta ?? vecchiaModalita === 'vero', chiave, routine: pezzi.routine || (vecchiaRoutine !== 'DA_IMPOSTARE' ? vecchiaRoutine : undefined),
+    pezzi = { ...pezzi, vero: scelta ?? vecchiaModalita === 'vero', chiave, routine,
       webhookId: nodo(ASPETTA)?.webhookId,
       // Se il sotto-flusso si guasta, l'avviso parte dal 99 come per gli altri flussi.
       errori: trovaFlusso(tutti, NOMI.avvisiErrori)?.id,

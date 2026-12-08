@@ -2,7 +2,7 @@
 // Il Pannello dell'AD (ad-mycity, pannello/src/lib/ufficio/via-ad.ts) manda:
 //   { lavoro_id, chi, esperto, squadra, compito, ritorno, fonte: 'pannello' }
 // Il segreto l'ha già controllato il webhook (credenziale Header Auth). Qui si controlla la forma, e si prepara
-// il lavoro per «Chiedi all'AD» (il 91 per l'Ufficio, o il 90 finché il 91 non è pronto): { flusso, compito, dati, schema }.
+// il lavoro per «Chiedi all'AD» (il 90b per l'Ufficio, o il 90 finché il 90b non è pronto): { flusso, compito, dati, schema }.
 // Il ritorno deve essere la rotta dell'esito del Pannello, in https: è lì che va il segreto con la risposta.
 const cfg = $('Config').first().json;
 const b = ($('Dal Pannello').first().json || {}).body || {};

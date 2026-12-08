@@ -24,8 +24,9 @@ export const NOMI = {
   archiviaCliente: '32 · Archivia cliente',
   chiediAllAd: "90 · Chiedi all'AD",
   // 8/12/2026, Nicola: «A». I compiti dell'Ufficio vanno a una routine loro, coi repository, i senior e il database
-  // in lettura. Il 90 resta per i flussi che leggono le pagine web. 91 è il primo numero libero dopo il 90.
-  chiediAllAdUfficio: "91 · Chiedi all'AD per l'Ufficio",
+  // in lettura. Il 90 resta per i flussi che leggono le pagine web. Fra 89 e 99 i numeri sono tutti assegnati
+  // (PIANO-ORDINE.md: il 91 è di «Prepara la scheda cliente») e l'88 è vietato: è il gemello del 90, quindi «90b».
+  chiediAllAdUfficio: "90b · Chiedi all'AD per l'Ufficio",
   // Consegna all'AD gli allegati di «Chiedi all'AD» (25/11/2026). Numero 89 dato dalla regia: i 90 sono pieni,
   // e l'89 sta subito prima del 90 con cui lavora.
   allegatiAd: "89 · Allegati per l'AD",

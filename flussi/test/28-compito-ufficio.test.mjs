@@ -62,15 +62,15 @@ test('il compito dice che il database si legge e basta', async () => {
   assert.match((await controlla_(corpo())).job.compito, /solo SELECT, mai una scrittura/);
 });
 
-test("il 28 chiama il 91 solo quando è pronto davvero; altrimenti resta sul 90 e dice perché", () => {
+test("il 28 chiama il 90b solo quando è pronto davvero; altrimenti resta sul 90 e dice perché", () => {
   const novanta = { id: 'id90', name: "90 · Chiedi all'AD", active: true, nodes: [] };
-  const novantuno = ({ active = true, MODALITA = 'vero', ROUTINE_ID = 'trig_abc', cred = 'cred2' } = {}) => ({ id: 'id91', name: "91 · Chiedi all'AD per l'Ufficio", active, nodes: [
+  const novantab = ({ active = true, MODALITA = 'vero', ROUTINE_ID = 'trig_abc', cred = 'cred2' } = {}) => ({ id: 'id90b', name: "90b · Chiedi all'AD per l'Ufficio", active, nodes: [
     { name: 'Config', parameters: { assignments: { assignments: [{ name: 'MODALITA', value: MODALITA }, { name: 'ROUTINE_ID', value: ROUTINE_ID }] } } },
     { name: 'Fai partire la routine', credentials: { httpHeaderAuth: { id: cred } } },
   ] });
-  assert.deepEqual(scegliChiedi([novanta, novantuno()]), { id: 'id91', nome: "91 · Chiedi all'AD per l'Ufficio", perche: null });
+  assert.deepEqual(scegliChiedi([novanta, novantab()]), { id: 'id90b', nome: "90b · Chiedi all'AD per l'Ufficio", perche: null });
   for (const [storto, motivo] of [[{ active: false }, /spento/], [{ MODALITA: 'prova' }, /prova/], [{ ROUTINE_ID: 'DA_IMPOSTARE' }, /routine/], [{ cred: 'DA_IMPOSTARE' }, /chiave/]]) {
-    const s = scegliChiedi([novanta, novantuno(storto)]);
+    const s = scegliChiedi([novanta, novantab(storto)]);
     assert.equal(s.id, 'id90', JSON.stringify(storto));
     assert.match(s.perche, motivo);
   }
@@ -78,7 +78,16 @@ test("il 28 chiama il 91 solo quando è pronto davvero; altrimenti resta sul 90 
   assert.equal(scegliChiedi([]).id, CHIEDI_ID, 'senza elenco resta il 90 di sempre');
   const nodo = (w) => w.nodes.find((n) => n.name === "Chiedi all'AD").parameters.workflowId;
   assert.equal(nodo(costruisci({ segreto: 's' })).value, CHIEDI_ID);
-  const w = costruisci({ segreto: 's', chiedi: { id: 'id91', nome: "91 · Chiedi all'AD per l'Ufficio" } });
-  assert.equal(nodo(w).value, 'id91');
-  assert.equal(nodo(w).cachedResultName, "91 · Chiedi all'AD per l'Ufficio");
+  const w = costruisci({ segreto: 's', chiedi: { id: 'id90b', nome: "90b · Chiedi all'AD per l'Ufficio" } });
+  assert.equal(nodo(w).value, 'id90b');
+  assert.equal(nodo(w).cachedResultName, "90b · Chiedi all'AD per l'Ufficio");
+});
+
+test("il 28 se ne accorge se il nodo «Chiedi all'AD» non sa quale flusso chiamare", () => {
+  const w = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+  assert.deepEqual(controlla(w).filter((p) => /quale flusso/.test(p)), []);
+  for (const storto of ['fRtCLoVmjbbWo9uB', { id: undefined, nome: 'x' }]) {
+    const rotto = costruisci({ segreto: 's', errorWorkflow: 'id99', chiedi: storto });
+    assert.ok(controlla(rotto).some((p) => /quale flusso/.test(p)), JSON.stringify(storto));
+  }
 });

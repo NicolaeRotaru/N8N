@@ -148,7 +148,7 @@ test("la versione per l'Ufficio è un flusso a parte: altro nome, altra chiave, 
   const uff = costruisci({ routine: 'trig_def', chiave: 'cred2', vero: true, variante: 'ufficio' });
   assert.deepEqual(controlla(uff), []);
   assert.equal(ad.name, "90 · Chiedi all'AD");
-  assert.equal(uff.name, "91 · Chiedi all'AD per l'Ufficio");
+  assert.equal(uff.name, "90b · Chiedi all'AD per l'Ufficio");
   assert.equal(cfg(ad).ATTESA_MINUTI, 15);
   assert.equal(cfg(uff).ATTESA_MINUTI, 30);
   assert.equal(cfg(uff).ROUTINE_ID, 'trig_def');
@@ -157,5 +157,8 @@ test("la versione per l'Ufficio è un flusso a parte: altro nome, altra chiave, 
   assert.equal(chiave(uff), VARIANTI.ufficio.chiave);
   assert.notEqual(chiave(uff), chiave(ad), 'una chiave per routine: chi ha la chiave del 90 non fa partire la routine coi repository');
   assert.match(uff.nodes.find((n) => n.name === 'Nota · Leggimi').parameters.content, /Solo per l'Ufficio/);
+  const nota = (w) => w.nodes.find((n) => n.name === 'Nota · Leggimi').parameters.content;
+  assert.ok(nota(ad).startsWith("## Chiedi all'AD\n"), 'la nota del 90 ha il titolo di prima');
+  assert.match(nota(ad), /La chiave si crea dalla pagina web della routine, e si incolla solo lì\./, 'e la frase della chiave di prima');
   assert.throws(() => costruisci({ variante: 'sconosciuta' }), /variante/);
 });
