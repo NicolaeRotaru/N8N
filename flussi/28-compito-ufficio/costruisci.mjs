@@ -4,8 +4,11 @@
 // 8/12/2026, Nicola: «quella che mi consigli». Il server dell'AD è spento per sempre (24/11): la coda `lavori`
 // non la legge più nessuno. Il Pannello (ad-mycity, pannello/src/lib/ufficio/via-ad.ts) manda qui il compito,
 // col segreto nell'intestazione x-mycity-segreto (N8N_COMPITI_SEGRETO su Vercel). Il flusso:
-//   segreto (webhook) → forma del compito → risponde subito «preso» → «90 · Chiedi all'AD» (fino a 15 minuti)
-//   → rimanda la risposta al Pannello (POST <ritorno> = /api/ufficio/compito/esito, con lo stesso segreto).
+//   segreto (webhook) → forma del compito → risponde subito «preso» → «90b · Chiedi all'AD per l'Ufficio» (fino a 30
+//   minuti), o il «90 · Chiedi all'AD» finché il 90b non è pronto → rimanda la risposta al Pannello
+//   (POST <ritorno> = /api/ufficio/compito/esito, con lo stesso segreto).
+// Quale dei due lo decide --manda con scegliChiedi(): il 90b solo se è acceso, in «vero», con la routine e la chiave.
+// 8/12/2026, Nicola: «A». La routine del 90 vede solo il web; quella del 90b ha i repository, i senior e il database.
 // Nessuna API di IA a pagamento: il lavoro lo fa la routine sul piano Max (registro: ad.uso-e-crediti).
 //
 // Uso: N8N_API_KEY=… node flussi/28-compito-ufficio/costruisci.mjs [--manda] [--segreto <id credenziale>] [--scrivi <file>]
@@ -15,15 +18,33 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nodoConfig, condizione, impostazioni, controllaBase, pezziDaN8n } from '../comune.mjs';
+import { NOMI, trovaFlusso } from '../nomi.mjs';
 
 export const NOME_28 = "28 · Compito dall'Ufficio";
 export const PERCORSO_WEBHOOK_28 = 'mycity-compito-ufficio';
 export const NOME_SEGRETO_28 = "MyCity - Segreto compiti dell'Ufficio";
 export const CHIEDI_ID = 'fRtCLoVmjbbWo9uB'; // «90 · Chiedi all'AD»
+const AD = { id: CHIEDI_ID, nome: NOMI.chiediAllAd };
+
+/**
+ * Quale «Chiedi all'AD» chiamare. Il 90b solo se è pronto davvero: acceso (n8n non fa partire un sotto-flusso spento),
+ * in «vero», con l'id della routine e una credenziale. Altrimenti il 90, come prima: un 90b a metà non ferma i compiti.
+ */
+export function scegliChiedi(elenco) {
+  elenco = Array.isArray(elenco) ? elenco : [];
+  const u = trovaFlusso(elenco, NOMI.chiediAllAdUfficio);
+  const cfg = Object.fromEntries((u?.nodes?.find((n) => n.name === 'Config')?.parameters?.assignments?.assignments || []).map((a) => [a.name, a.value]));
+  const cred = u?.nodes?.find((n) => n.name === 'Fai partire la routine')?.credentials?.httpHeaderAuth?.id;
+  const perche = !u ? 'non c\'è' : !u.active ? 'è spento' : cfg.MODALITA === undefined ? 'non ha il Config' : cfg.MODALITA !== 'vero' ? 'è in prova' : !/^trig_[A-Za-z0-9]+$/.test(String(cfg.ROUTINE_ID)) ? 'non ha la routine'
+    : !cred || cred === 'DA_IMPOSTARE' ? 'non ha la chiave' : null;
+  if (!perche) return { id: u.id, nome: NOMI.chiediAllAdUfficio, perche: null };
+  const ad = trovaFlusso(elenco, NOMI.chiediAllAd);
+  return { id: ad?.id || CHIEDI_ID, nome: NOMI.chiediAllAd, perche: `«${NOMI.chiediAllAdUfficio}» ${perche}` };
+}
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (nome) => readFileSync(join(QUI, 'codice', nome), 'utf8');
 
-export function costruisci({ errorWorkflow, segreto, webhookId } = {}) {
+export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = {}) {
   const pos = (i, riga = 0) => [i * 230, riga * 200];
   const cred = { httpHeaderAuth: { id: segreto || 'DA_IMPOSTARE', name: NOME_SEGRETO_28 } };
   const nodi = [];
@@ -40,9 +61,9 @@ export function costruisci({ errorWorkflow, segreto, webhookId } = {}) {
     rispondi('Rifiuta', '={{ JSON.stringify({ ok: false, errore: $json.motivo }) }}', 400, pos(4, 1)),
     rispondi('Rispondi: preso', "={{ JSON.stringify({ ok: true, lavoro_id: $('Controlla il compito').first().json.lavoro_id }) }}", 202, pos(4)),
     { id: randomUUID(), name: "Per l'AD", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(5),
-      parameters: { jsCode: "// Un solo lavoro per «90 · Chiedi all'AD»: { flusso, compito, dati, schema }.\nreturn [{ json: $('Controlla il compito').first().json.job }];" } },
+      parameters: { jsCode: "// Un solo lavoro per «Chiedi all'AD»: { flusso, compito, dati, schema }.\nreturn [{ json: $('Controlla il compito').first().json.job }];" } },
     { id: randomUUID(), name: "Chiedi all'AD", type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.3, position: pos(6), onError: 'continueRegularOutput', alwaysOutputData: true,
-      parameters: { source: 'database', workflowId: { __rl: true, mode: 'id', value: CHIEDI_ID, cachedResultName: "90 · Chiedi all'AD" },
+      parameters: { source: 'database', workflowId: { __rl: true, mode: 'id', value: chiedi.id, cachedResultName: chiedi.nome },
         workflowInputs: { mappingMode: 'defineBelow', value: {}, matchingColumns: [], schema: [], attemptToConvertTypes: false, convertFieldsToString: true },
         mode: 'once', options: { waitForSubWorkflow: true } } },
     { id: randomUUID(), name: "Componi l'esito", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(7), parameters: { jsCode: codice('componi-esito.js') } },
@@ -63,11 +84,13 @@ export function costruisci({ errorWorkflow, segreto, webhookId } = {}) {
     parameters: { width: 760, height: 320, content: [
       "## 28 · Compito dall'Ufficio",
       '',
-      "**Cosa fa.** Riceve dal Pannello un compito dato dall'ufficio, risponde subito «preso», lo fa fare all'AD con «90 · Chiedi all'AD» (piano Max) e rimanda la risposta al Pannello.",
+      `**Cosa fa.** Riceve dal Pannello un compito dato dall'ufficio, risponde subito «preso», lo fa fare all'AD con «${chiedi.nome}» (piano Max) e rimanda la risposta al Pannello.`,
+      '',
+      "**Quale routine.** Il «90b · Chiedi all'AD per l'Ufficio» ha i repository, i senior e il database in lettura. Finché non è pronto (acceso, in «vero», con routine e chiave) il 28 usa il «90 · Chiedi all'AD», che vede solo il web. Lo sceglie `costruisci.mjs --manda`.",
       '',
       "**Per accenderlo.** Credenziale «MyCity - Segreto compiti dell'Ufficio» (Header Auth, nome x-mycity-segreto) con lo stesso valore di N8N_COMPITI_SEGRETO su Vercel (almeno 24 caratteri). Poi accendi il flusso.",
       '',
-      '**Conta.** Ogni compito è una corsa della routine: tetto di «Chiedi all\'AD», 40 al giorno e 25 all\'ora, condiviso con gli altri flussi.',
+      '**Conta.** Ogni compito è una corsa della routine: 40 al giorno e 25 all\'ora. Sul 90b il tetto è solo dell\'Ufficio; sul 90 è condiviso con gli altri flussi.',
       '',
       '**Generato** da `N8N/flussi/28-compito-ufficio/costruisci.mjs`.',
     ].join('\n') } });
@@ -81,6 +104,9 @@ export function controlla(w) {
   const ritorno = w.nodes.find((n) => n.name === 'Rimanda al Pannello');
   if (!ritorno || ritorno.parameters.url !== '={{ $json.ritorno }}') problemi.push('la risposta non torna all\'indirizzo controllato');
   if (ritorno && ritorno.credentials?.httpHeaderAuth?.id !== webhook?.credentials?.httpHeaderAuth?.id) problemi.push('il ritorno non porta lo stesso segreto del webhook');
+  // Il nodo deve sapere quale flusso chiamare: senza id partirebbe nel vuoto (collaudo dell'8/12).
+  const chiedi = w.nodes.find((n) => n.name === "Chiedi all'AD");
+  if (!chiedi || !/^[A-Za-z0-9]{8,}$/.test(String(chiedi.parameters?.workflowId?.value ?? ''))) problemi.push('il nodo «Chiedi all\'AD» non sa quale flusso chiamare');
   for (const n of w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest')) {
     if (/anthropic\.com/.test(JSON.stringify(n.parameters))) problemi.push(`«${n.name}» chiama l'API di Claude a pagamento`);
   }
@@ -96,7 +122,12 @@ async function principale(argv) {
     const p = await pezziDaN8n(api);
     const gia = p.elenco.find((w) => w.name === NOME_28);
     const vecchio = gia?.nodes?.find((n) => n.type === 'n8n-nodes-base.webhook');
-    pezzi = { ...pezzi, ...p, webhookId: vecchio?.webhookId, segreto: pezzi.segreto || vecchio?.credentials?.httpHeaderAuth?.id };
+    const chiedi = scegliChiedi(p.elenco);
+    console.log(chiedi.perche ? `Chiama «${chiedi.nome}»: ${chiedi.perche}.` : `Chiama «${chiedi.nome}».`);
+    // La chiave non si legge da qui: n8n non dà il contenuto delle credenziali. Una credenziale col segnaposto conta
+    // come chiave, quindi il 90b va messo in «vero» e acceso solo dopo averci incollato la chiave vera.
+    if (!chiedi.perche) console.log('Attenzione: la chiave del 90b non si può controllare da qui. Se i compiti tornano con «codice 401», manca la chiave: spegni il 90b e rilancia questo comando.');
+    pezzi = { ...pezzi, ...p, chiedi, webhookId: vecchio?.webhookId, segreto: pezzi.segreto || vecchio?.credentials?.httpHeaderAuth?.id };
   }
   const w = costruisci(pezzi);
   if (valore('--scrivi')) (await import('node:fs')).writeFileSync(valore('--scrivi'), JSON.stringify(w, null, 2));

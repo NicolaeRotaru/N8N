@@ -1,5 +1,5 @@
 // 28 · Compito dall'Ufficio · Componi l'esito
-// Da quello che torna da «90 · Chiedi all'AD» ({ ok, risultato, avvisi, errore, prova }) al corpo che va al Pannello
+// Da quello che torna da «Chiedi all'AD» (il 90b, o il 90) ({ ok, risultato, avvisi, errore, prova }) al corpo che va al Pannello
 // ({ lavoro_id, ok, risultato, avvisi, errore }). Quello che scrive l'AD è un dato: si passa, non si esegue.
 const c = $('Controlla il compito').first().json;
 const r = $input.first().json || {};
@@ -8,7 +8,7 @@ if (risultato && typeof risultato === 'object' && !Array.isArray(risultato) && t
 const ok = r.ok === true && r.prova !== true;
 const comeTesto = (x) => { if (typeof x === 'string') return x; try { return JSON.stringify(x) ?? ''; } catch (e) { return ''; } };
 const errore = ok ? null
-  : r.prova === true ? '«90 · Chiedi all\'AD» è in modalità prova: la routine non è partita'
+  : r.prova === true ? '«Chiedi all\'AD» è in modalità prova: la routine non è partita'
   : comeTesto(r.errore || (r.error && (r.error.message || r.error)) || "l'AD non ha risposto").slice(0, 500);
 return [{ json: {
   ritorno: c.ritorno,
