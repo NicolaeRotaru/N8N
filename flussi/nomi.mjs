@@ -22,6 +22,9 @@ export const NOMI = {
   montatore: '31 · Montatore',
   // 29/11/2026 — Archivia (o riapri) un cliente senza cancellare niente: il numero 32 l'ha dato l'AD nel quaderno.
   archiviaCliente: '32 · Archivia cliente',
+  // 9/12/2026, Nicola: «costruisci la seconda strada». L'orologio dell'ufficio: il turno dei senior a orario e il controllo
+  // della coda ogni 15 minuti. Lavora col 28 (gli manda i compiti attraverso il Pannello), quindi è il suo gemello: «28b».
+  turnoSenior: '28b · Turno dei senior',
   chiediAllAd: "90 · Chiedi all'AD",
   // 8/12/2026, Nicola: «A». I compiti dell'Ufficio vanno a una routine loro, coi repository, i senior e il database
   // in lettura. Il 90 resta per i flussi che leggono le pagine web. Fra 89 e 99 i numeri sono tutti assegnati

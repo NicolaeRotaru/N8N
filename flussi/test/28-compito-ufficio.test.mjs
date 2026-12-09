@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
-import { costruisci, controlla, scegliChiedi, CHIEDI_ID, PANNELLO_URL } from '../28-compito-ufficio/costruisci.mjs';
+import { costruisci, controlla, scegliChiedi, CHIEDI_ID, PANNELLO_URL, ASPETTA_28, RIPROVA_28 } from '../28-compito-ufficio/costruisci.mjs';
 
 const leggi = (n) => readFileSync(new URL(`../28-compito-ufficio/codice/${n}`, import.meta.url), 'utf8');
 const CONTROLLA = leggi('controlla-compito.js');
@@ -121,4 +121,33 @@ test('il flusso costruito fissa l\'indirizzo del Pannello: la risposta col segre
   // Con quel Config, un ritorno verso un altro indirizzo viene rifiutato.
   assert.equal((await controlla_(corpo({ ritorno: 'https://altro.esempio/api/ufficio/compito/esito' }), voce.value)).valido, false);
   assert.equal((await controlla_(corpo({ ritorno: `${PANNELLO_URL}/api/ufficio/compito/esito` }), voce.value)).valido, true);
+});
+
+test('se il ritorno al Pannello cade, il 28 aspetta tre minuti e riprova con lo stesso compito e lo stesso segreto (9/12/2026)', () => {
+  const w = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+  assert.deepEqual(controlla(w), []);
+  const ritorno = w.nodes.find((n) => n.name === 'Rimanda al Pannello');
+  assert.equal(ritorno.onError, 'continueErrorOutput');
+  assert.equal(w.connections['Rimanda al Pannello'].main[0].length, 0, 'se il ritorno riesce, finisce lì');
+  assert.equal(w.connections['Rimanda al Pannello'].main[1][0].node, ASPETTA_28);
+  const aspetta = w.nodes.find((n) => n.name === ASPETTA_28);
+  assert.equal(aspetta.type, 'n8n-nodes-base.wait');
+  assert.deepEqual([aspetta.parameters.amount, aspetta.parameters.unit], [3, 'minutes']);
+  assert.equal(w.connections[ASPETTA_28].main[0][0].node, RIPROVA_28);
+  const riprova = w.nodes.find((n) => n.name === RIPROVA_28);
+  assert.equal(riprova.onError, undefined, 'se cade anche la seconda volta, l\'errore va al 99');
+  assert.equal(riprova.credentials.httpHeaderAuth.id, 's');
+  // Sull'uscita d'errore $json è l'errore: indirizzo e corpo si rileggono dal compito composto.
+  const esito = { ritorno: 'https://ad-mycity.vercel.app/api/ufficio/compito/esito', corpo: { lavoro_id: 'x', ok: true } };
+  const $ = (nome) => { assert.equal(nome, "Componi l'esito"); return { first: () => ({ json: esito }) }; };
+  const valuta = (e) => new Function('$', `return ${e.replace(/^=\{\{|\}\}$/g, '')}`)($);
+  assert.equal(valuta(riprova.parameters.url), esito.ritorno);
+  assert.deepEqual(JSON.parse(valuta(riprova.parameters.jsonBody)), esito.corpo);
+  // I controlli se ne accorgono se la seconda prova sparisce o cambia indirizzo.
+  const senza = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+  delete senza.nodes.find((n) => n.name === 'Rimanda al Pannello').onError;
+  assert.ok(controlla(senza).some((p) => /non si riprova/.test(p)));
+  const altrove = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+  altrove.nodes.find((n) => n.name === RIPROVA_28).parameters.url = '={{ $json.ritorno }}';
+  assert.ok(controlla(altrove).some((p) => /seconda prova/.test(p)));
 });

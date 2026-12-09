@@ -1,5 +1,6 @@
 // 25 · Componi il messaggio — il testo dell'AD se è arrivato bene; altrimenti (AD fermo, tetto
 // raggiunto, prova, database cieco) i soli numeri e le sentinelle, detto chiaramente.
+// Mezzogiorno senza novità («silenzio» dal lavoro): il messaggio si compone ma non parte.
 
 const cfg = $('Config').first().json;
 const a = $('Calcola i numeri').first().json;
@@ -13,7 +14,8 @@ const motivo = testoAD ? null : (lavoro.non_mandare || (r && r.errore) || (r && 
 
 const momento = lavoro.dati.momento;
 const ora = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date());
-const titolo = momento === 'mattino' ? '🌅 <b>Piano del mattino</b>' : '🌙 <b>Report della sera</b>';
+const TITOLI = { mattino: '🌅 <b>Piano del mattino</b>', mezzogiorno: '🕛 <b>Punto di mezzogiorno</b>', sera: '🌙 <b>Report della sera</b>', settimana: '📅 <b>Review della settimana</b>' };
+const titolo = TITOLI[momento] || TITOLI.sera;
 const n = a.numeri || {};
 const v = (x) => (x === null || x === undefined ? 'non misurato' : esc(x));
 const numeri = [
@@ -22,7 +24,14 @@ const numeri = [
   `• Consegne in corso: ${v(n.consegne_in_corso)} · ferme: ${v(n.ordini_fermi)}`,
   `• Nuovi clienti in 24 ore: ${v(n.nuovi_clienti_24h)} · carrelli da recuperare: ${v(n.carrelli_da_recuperare)}`,
 ];
-const PALLINO = { rosso: '🔴', giallo: '🟡', verde: '🟢' };
+const ds = lavoro.dati.settimana;
+if (ds) {
+  const segno = (x) => (typeof x === 'number' ? `${x > 0 ? '+' : ''}${String(x).replace('.', ',')}` : 'non misurato');
+  numeri.push(ds.prima
+    ? `• Rispetto a una settimana fa: ordini in 7 giorni ${segno((ds.delta || {}).ordini_7g)} · incasso ${segno((ds.delta || {}).incasso_7g)}${typeof (ds.delta || {}).incasso_7g === 'number' ? ' €' : ''}`
+    : '• Prima review: niente confronto con la settimana prima');
+}
+const PALLINO ={ rosso: '🔴', giallo: '🟡', verde: '🟢' };
 const blocchi = [`${titolo} · ${esc(ora)}${VERO ? '' : ' · 🧪 prova'}`];
 if (testoAD) blocchi.push(esc(testoAD));
 else blocchi.push(`<i>Solo i numeri: ${esc(motivo)}.</i>`, (a.sentinelle || []).length ? (a.sentinelle || []).map((s) => `${PALLINO[s.colore] || '•'} ${esc(s.titolo)}`).join('\n') : 'Nessun segnale acceso.');
@@ -30,4 +39,4 @@ blocchi.push(`<b>I numeri</b>\n${numeri.join('\n')}`);
 if ((a.gap || []).length) blocchi.push(`<b>Non misurato</b>\n${a.gap.map((g) => `• ${esc(g)}`).join('\n')}`);
 let messaggio = blocchi.join('\n\n');
 if (messaggio.length > 3900) messaggio = `${messaggio.replace(/<\/?[bi]>/g, '').slice(0, 3860).replace(/&[a-z]*$/i, '')}\n… (accorciato)`;
-return [{ json: { messaggio, con_testo_ad: !!testoAD, motivo, manda: VERO } }];
+return [{ json: { messaggio, con_testo_ad: !!testoAD, motivo, momento, manda: VERO && lavoro.silenzio !== true } }];

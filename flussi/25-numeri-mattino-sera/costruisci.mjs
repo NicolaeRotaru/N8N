@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// 25 · NUMERI DEL MATTINO E DELLA SERA — il piano del mattino (06:00) e il report della sera (18:00)
-// che faceva il server dell'AD (cervello/ritmo.sh mattino|sera), spento per sempre il 24/11.
+// 25 · NUMERI DEL MATTINO E DELLA SERA — il piano del mattino (06:00), il punto di mezzogiorno (12:00), il
+// report della sera (18:00) e la review del venerdì (15:00) che faceva il server dell'AD
+// (cervello/ritmo.sh mattino|mezzogiorno|sera|settimana), spento per sempre il 24/11.
 //
 // La parte meccanica la fa n8n: legge il database di MyCity in sola lettura e calcola i numeri con lo
 // STESSO codice del 17 (17-analisi-marketplace/codice/calcola-numeri.js). Il testo lo scrive l'AD
@@ -18,7 +19,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nodoConfig, letturaSupabase, condizione, nodoTelegram, nodoChiediAllAD, impostazioni, controllaBase, principaleComune } from '../comune.mjs';
 import { LETTURE } from '../17-analisi-marketplace/costruisci.mjs';
 
+// Il nome resta quello di prima: su n8n il flusso si ritrova per nome, cambiarlo ne farebbe un secondo.
 export const NOME_25 = '25 · Numeri del mattino e della sera';
+// Alle 6 il piano del mattino, alle 12 il punto di mezzogiorno (dal 9/12/2026), alle 18 il report della sera.
+export const QUANDO_GIORNO = '0 6,12,18 * * *';
+export const QUANDO_VENERDI = '0 15 * * 5';
+export const TRIGGER_GIORNO = 'Alle 6, alle 12 e alle 18';
+// Il nome lo legge «Prepara il lavoro» ($('Il venerdì alle 15').isExecuted): si cambia insieme.
+export const TRIGGER_VENERDI = 'Il venerdì alle 15';
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (nome) => readFileSync(join(QUI, 'codice', nome), 'utf8');
 const calcolo17 = () => readFileSync(join(QUI, '..', '17-analisi-marketplace', 'codice', 'calcola-numeri.js'), 'utf8');
@@ -29,12 +37,16 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chied
   const collega = {};
   const vai = (da, ...verso) => { collega[da] = { main: verso.map((v) => (v ? [{ node: v, type: 'main', index: 0 }] : [])) }; };
   nodi.push(
-    { id: randomUUID(), name: 'Alle 6 e alle 18', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: pos(0, -1),
-      parameters: { rule: { interval: [{ field: 'cronExpression', expression: '0 6,18 * * *' }] } } },
+    { id: randomUUID(), name: TRIGGER_GIORNO, type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: pos(0, -2),
+      parameters: { rule: { interval: [{ field: 'cronExpression', expression: QUANDO_GIORNO }] } } },
+    // Dal 9/12/2026: la review del venerdì che faceva il server dell'AD (ritmo.sh settimana, venerdì alle 15).
+    { id: randomUUID(), name: TRIGGER_VENERDI, type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: pos(0, -1),
+      parameters: { rule: { interval: [{ field: 'cronExpression', expression: QUANDO_VENERDI }] } } },
     { id: randomUUID(), name: 'Avvia a mano', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: pos(0, 1), parameters: {} },
     nodoConfig([
       ['MODALITA', vero ? 'vero' : 'prova'],
-      // vuoto = dall'ora (prima di mezzogiorno mattino, dopo sera); «mattino» o «sera» per provarlo a mano.
+      // vuoto = dall'ora (prima delle 10 mattino, prima delle 15 mezzogiorno, poi sera; il venerdì alle 15 la
+      // review della settimana); «mattino», «mezzogiorno», «sera» o «settimana» per provarlo a mano.
       ['MOMENTO', ''],
       ['SUPABASE_URL', 'https://clmpyfvpvfjgeviworth.supabase.co'],
       ['SITO_URL', 'https://www.mycity-marketplace.com'],
@@ -45,7 +57,8 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chied
       ['CALO_SOGLIA', 0.7], ['CALO_MEDIA_MINIMA', 3],
     ], pos(1)),
   );
-  vai('Alle 6 e alle 18', 'Config');
+  vai(TRIGGER_GIORNO, 'Config');
+  vai(TRIGGER_VENERDI, 'Config');
   vai('Avvia a mano', 'Config');
   let prima = 'Config';
   let i = 2;
@@ -76,7 +89,7 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chied
     parameters: { width: 760, height: 340, content: [
       '## 25 · Numeri del mattino e della sera',
       '',
-      "**Cosa fa.** Alle 6 il piano del mattino, alle 18 il report della sera. I numeri li calcola il codice del 17 (sola lettura sul database); il testo lo scrive l'AD tramite «Chiedi all'AD». Se l'AD non risponde, arrivano i soli numeri.",
+      "**Cosa fa.** Alle 6 il piano del mattino, alle 12 il punto di mezzogiorno (solo se è cambiato qualcosa dal giro prima), alle 18 il report della sera, il venerdì alle 15 la review della settimana. I numeri li calcola il codice del 17 (sola lettura sul database); il testo lo scrive l'AD tramite «Chiedi all'AD». Se l'AD non risponde, arrivano i soli numeri.",
       '',
       "**MODALITA.** In «prova» calcola ma non accende l'AD e non manda niente. «vero» per accenderlo.",
       '',
