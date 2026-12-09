@@ -9,9 +9,11 @@
 //   ① il lunedì alle 7:43 → POST /api/ufficio/turno → il Pannello scrive un compito per l'AD nella coda dell'ufficio e
 //      lo manda al «28 · Compito dall'Ufficio». L'AD, nella routine coi senior, lancia cervello/turno-senior.mjs e
 //      affida a ognuno la caccia al lavoro. Le righe TROVATO arrivano nella casella «Lavori trovati».
-//   ② ogni 15 minuti → POST /api/ufficio/battito → il Pannello chiude in «errore» i compiti senza risposta da più di
-//      un'ora, col motivo. Nicola lo sa su Telegram solo quando qualcosa cambia.
-// Niente IA qui dentro: il turno costa i token dell'AD (quattro senior ≈ 0,6-0,7 milioni a settimana), il battito zero.
+//   ② ogni 15 minuti → POST /api/ufficio/orfani → il Pannello chiude in «errore» i compiti senza risposta da più di
+//      un'ora, col motivo. Nicola lo sa su Telegram solo quando qualcosa cambia. Si chiama «orfani» e non «battito»:
+//      nella pagina dell'ufficio il battito è già il segno di vita della macchina.
+// Niente IA qui dentro: il turno costa i token dell'AD (quattro senior ≈ 0,6-0,7 milioni a settimana, una stima), gli
+// orfani zero.
 //
 // Uso: N8N_API_KEY=… node flussi/28b-turno-senior/costruisci.mjs [--manda] [--vero] [--scrivi <path>]
 // Con --manda il flusso si carica SPENTO. Nasce in MODALITA prova: il Pannello risponde senza creare né chiudere niente.
@@ -27,7 +29,7 @@ import { NOME_28, NOME_SEGRETO_28, PANNELLO_URL } from '../28-compito-ufficio/co
 export const NOME_28B = NOMI.turnoSenior;
 /** Il lunedì alle 7:43 di Piacenza (il fuso è nelle impostazioni del flusso): fuori dalle ore di punta della routine. */
 export const QUANDO_TURNO = '43 7 * * 1';
-export const OGNI_MINUTI_BATTITO = 15;
+export const OGNI_MINUTI_ORFANI = 15;
 export const QUANTI_DI_SERIE = 4;
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (f) => readFileSync(join(QUI, 'codice', f), 'utf8');
@@ -36,11 +38,11 @@ const corpoTurno =
   "={{ JSON.stringify({ quanti: Number($('Config').first().json.QUANTI) || " + QUANTI_DI_SERIE + ", " +
   "convoca: String($('Config').first().json.CONVOCA || '').split(',').map(s => s.trim()).filter(Boolean), " +
   "prova: String($('Config').first().json.MODALITA || '').trim().toLowerCase() !== 'vero' }) }}";
-const corpoBattito = "={{ JSON.stringify({ prova: String($('Config').first().json.MODALITA || '').trim().toLowerCase() !== 'vero' }) }}";
+const corpoOrfani = "={{ JSON.stringify({ prova: String($('Config').first().json.MODALITA || '').trim().toLowerCase() !== 'vero' }) }}";
 
 const chiamaPannello = (nome, percorso, corpo, position, cred) => ({
   id: randomUUID(), name: nome, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position,
-  // Niente ritentativi: il Pannello non raddoppia un turno, ma un giro in più del battito arriva fra 15 minuti comunque.
+  // Niente ritentativi: il Pannello non raddoppia un turno, e un giro degli orfani in più arriva fra 15 minuti comunque.
   executeOnce: true, onError: 'continueRegularOutput',
   parameters: { method: 'POST', url: `={{ $('Config').first().json.PANNELLO_URL }}${percorso}`,
     authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
@@ -59,8 +61,8 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
     { id: randomUUID(), name: 'Il lunedì alle 7:43', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: pos(0, -1),
       parameters: { rule: { interval: [{ field: 'cronExpression', expression: QUANDO_TURNO }] } } },
     { id: randomUUID(), name: 'Avvia il turno a mano', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: pos(0, 0), parameters: {} },
-    { id: randomUUID(), name: `Ogni ${OGNI_MINUTI_BATTITO} minuti`, type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: pos(0, 1),
-      parameters: { rule: { interval: [{ field: 'minutes', minutesInterval: OGNI_MINUTI_BATTITO }] } } },
+    { id: randomUUID(), name: `Ogni ${OGNI_MINUTI_ORFANI} minuti`, type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: pos(0, 1),
+      parameters: { rule: { interval: [{ field: 'minutes', minutesInterval: OGNI_MINUTI_ORFANI }] } } },
     nodoConfig([
       ['MODALITA', vero ? 'vero' : 'prova'],
       ['PANNELLO_URL', PANNELLO_URL],
@@ -68,11 +70,11 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
       ['CONVOCA', ''],
       ['TELEGRAM_CHAT_ID', chatId || 'DA_IMPOSTARE'],
     ], pos(1)),
-    // Il battito parte dal suo orologio; il lunedì e il tasto a mano portano al turno.
-    { id: randomUUID(), name: 'È il battito?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(2),
-      parameters: condizione(`={{ $('Ogni ${OGNI_MINUTI_BATTITO} minuti').isExecuted }}`) },
-    chiamaPannello('Battito: chiama il Pannello', '/api/ufficio/battito', corpoBattito, pos(3, 1), cred),
-    { id: randomUUID(), name: "Battito: com'è andata", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(4, 1), parameters: { jsCode: codice('esito-battito.js') } },
+    // Gli orfani partono dal loro orologio; il lunedì e il tasto a mano portano al turno.
+    { id: randomUUID(), name: 'Sono gli orfani?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(2),
+      parameters: condizione(`={{ $('Ogni ${OGNI_MINUTI_ORFANI} minuti').isExecuted }}`) },
+    chiamaPannello('Orfani: chiama il Pannello', '/api/ufficio/orfani', corpoOrfani, pos(3, 1), cred),
+    { id: randomUUID(), name: "Orfani: com'è andata", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(4, 1), parameters: { jsCode: codice('esito-orfani.js') } },
     chiamaPannello('Turno: chiama il Pannello', '/api/ufficio/turno', corpoTurno, pos(3, -1), cred),
     { id: randomUUID(), name: "Turno: com'è andata", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(4, -1), parameters: { jsCode: codice('esito-turno.js') } },
     { id: randomUUID(), name: 'Da dire a Nicola?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(5),
@@ -81,12 +83,12 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
   );
   vai('Il lunedì alle 7:43', 'Config');
   vai('Avvia il turno a mano', 'Config');
-  vai(`Ogni ${OGNI_MINUTI_BATTITO} minuti`, 'Config');
-  vai('Config', 'È il battito?');
-  vai('È il battito?', 'Battito: chiama il Pannello', 'Turno: chiama il Pannello');
-  vai('Battito: chiama il Pannello', "Battito: com'è andata");
+  vai(`Ogni ${OGNI_MINUTI_ORFANI} minuti`, 'Config');
+  vai('Config', 'Sono gli orfani?');
+  vai('Sono gli orfani?', 'Orfani: chiama il Pannello', 'Turno: chiama il Pannello');
+  vai('Orfani: chiama il Pannello', "Orfani: com'è andata");
   vai('Turno: chiama il Pannello', "Turno: com'è andata");
-  vai("Battito: com'è andata", 'Da dire a Nicola?');
+  vai("Orfani: com'è andata", 'Da dire a Nicola?');
   vai("Turno: com'è andata", 'Da dire a Nicola?');
   vai('Da dire a Nicola?', 'Avvisa Nicola');
   nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -640],
@@ -95,9 +97,9 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
       '',
       `**Il turno.** Il lunedì alle 7:43 chiede al Pannello di dare all'AD il turno dei senior: ${QUANTI_DI_SERIE} senior (QUANTI nel Config, massimo 6) cercano lavoro da soli. Il compito passa dal «${NOME_28}», e i lavori trovati arrivano nella casella «Lavori trovati» dell'ufficio. CONVOCA = nomi separati da virgole, per chiamare qualcuno per nome (massimo 3). Un turno solo ogni 20 ore: se riparte, il Pannello non ne dà un secondo.`,
       '',
-      `**Il battito.** Ogni ${OGNI_MINUTI_BATTITO} minuti chiede al Pannello di chiudere i compiti dell'ufficio rimasti senza risposta per più di un'ora. Scrive a Nicola solo quando ne chiude uno, o quando il controllo smette o riprende a funzionare.`,
+      `**Gli orfani.** Ogni ${OGNI_MINUTI_ORFANI} minuti chiede al Pannello di chiudere i compiti dell'ufficio rimasti senza risposta per più di un'ora. Scrive a Nicola solo quando ne chiude uno, o quando il controllo smette o riprende a funzionare.`,
       '',
-      `**Prova e vero.** In MODALITA prova il Pannello risponde senza creare né chiudere niente, e non parte nessun messaggio. Il Pannello deve avere le rotte del turno e del battito (ad-mycity, dal 9/12/2026): prima, risponde 401 o 404.`,
+      `**Prova e vero.** In MODALITA prova il Pannello risponde senza creare né chiudere niente, e non parte nessun messaggio. Il Pannello deve avere le rotte del turno e degli orfani (ad-mycity, dal 10/12/2026): prima, risponde 401 o 404.`,
       '',
       `**Credenziale.** La stessa del 28: «${NOME_SEGRETO_28}», col valore di N8N_COMPITI_SEGRETO.`,
       '',
@@ -107,15 +109,22 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
 }
 
 export function controlla(w) {
-  const problemi = controllaBase(w, { scrittureAmmesse: ['Battito: chiama il Pannello', 'Turno: chiama il Pannello'] });
-  for (const nome of ['Battito: chiama il Pannello', 'Turno: chiama il Pannello']) {
+  const problemi = controllaBase(w, { scrittureAmmesse: ['Orfani: chiama il Pannello', 'Turno: chiama il Pannello'] });
+  for (const nome of ['Orfani: chiama il Pannello', 'Turno: chiama il Pannello']) {
     const n = w.nodes.find((x) => x.name === nome);
     if (!n) { problemi.push(`manca «${nome}»`); continue; }
     if (n.parameters.authentication !== 'genericCredentialType' || n.parameters.genericAuthType !== 'httpHeaderAuth') problemi.push(`«${nome}» non porta il segreto`);
     if (n.credentials?.httpHeaderAuth?.name !== NOME_SEGRETO_28) problemi.push(`«${nome}» non usa la credenziale del 28`);
     if (!String(n.parameters.url).startsWith("={{ $('Config').first().json.PANNELLO_URL }}/api/ufficio/")) problemi.push(`«${nome}» non chiama il Pannello del Config`);
     if (n.retryOnFail) problemi.push(`«${nome}» ritenta da solo`);
+    // Il codice dopo legge il codice HTTP e il corpo: senza queste due, un 503 diventa un errore del nodo e il motivo si perde.
+    const risposta = n.parameters.options?.response?.response || {};
+    if (risposta.fullResponse !== true || risposta.neverError !== true) problemi.push(`«${nome}» non passa il codice e il corpo della risposta al passo dopo`);
+    // Si scrive davvero solo con MODALITA «vero»: vuota o storta, resta una prova.
+    if (!/\.trim\(\)\.toLowerCase\(\) !== 'vero'/.test(String(n.parameters.jsonBody))) problemi.push(`«${nome}» può scrivere davvero senza MODALITA «vero»`);
   }
+  const orologio = w.nodes.find((n) => n.name === `Ogni ${OGNI_MINUTI_ORFANI} minuti`)?.parameters?.rule?.interval?.[0];
+  if (orologio?.field !== 'minutes' || orologio?.minutesInterval !== OGNI_MINUTI_ORFANI) problemi.push(`gli orfani non girano ogni ${OGNI_MINUTI_ORFANI} minuti`);
   const cfg = w.nodes.find((n) => n.name === 'Config')?.parameters?.assignments?.assignments || [];
   const url = cfg.find((a) => a.name === 'PANNELLO_URL')?.value;
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(String(url || ''))) problemi.push('PANNELLO_URL non è un indirizzo https senza percorso');

@@ -16,7 +16,9 @@ const j = $('Turno: chiama il Pannello').first().json || {};
 const codice = Number(j.statusCode) || 0;
 let corpo = j.body !== undefined ? j.body : j.data;
 if (typeof corpo === 'string') {
-  try { corpo = JSON.parse(corpo); } catch { corpo = { error: corpo.slice(0, 200) }; }
+  // Una pagina al posto dei dati (il 404 di Vercel prima che la rotta esista) non si incolla nell'avviso.
+  const pagina = /^\s*</.test(corpo);
+  try { corpo = JSON.parse(corpo); } catch { corpo = { error: pagina ? `il Pannello ha risposto${codice ? ` ${codice}` : ''} con una pagina invece che coi dati` : corpo.slice(0, 200) }; }
 }
 if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) corpo = {};
 
@@ -31,7 +33,7 @@ if (corpo.prova === true) return [{ json: { manda: false, esito: 'prova', strada
 const quanti = Number(corpo.quanti) || 0;
 const messaggio = corpo.via === 'incerto'
   ? `🎽 <b>Turno dei senior</b>: il compito è nella coda dell'ufficio, ma n8n non ha confermato di averlo preso (${esc(corpo.motivo)}). ` +
-    `Se fra un'ora non c'è la risposta, il controllo della coda lo chiude e te lo dice.`
+    `Se fra un'ora non c'è la risposta, il giro degli orfani lo chiude e te lo dice.`
   : `🎽 <b>Turno dei senior partito</b>: l'AD mette al lavoro ${quanti || 'i'} senior, che cercano lavoro da soli. ` +
     `La risposta arriva nell'ufficio del Pannello entro mezz'ora, e i lavori trovati nella casella «Lavori trovati».`;
 return [{ json: { manda: VERO, esito: corpo.via === 'incerto' ? 'incerto' : 'partito', id: corpo.id || null, messaggio } }];

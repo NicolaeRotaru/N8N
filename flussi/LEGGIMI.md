@@ -303,15 +303,20 @@ al Pannello di aprire **un** compito per l'AD: scegliere i 4 senior fermi da pi�
 «TROVATO: @senior · colore · titolo — motivo». Quelle righe finiscono nella casella «Lavori trovati» dell'ufficio.
 I senior **cercano**, non eseguono: un lavoro trovato parte solo se Nicola lo dà dall'ufficio.
 
-**Il battito, ogni 15 minuti.** Lo stesso flusso chiede al Pannello di chiudere i compiti dell'ufficio rimasti aperti
-da più di un'ora (l'AD non ha mai risposto, o il ritorno è andato perso). Prima restavano «in corso» per sempre: il
-9/12 ce n'era uno fermo dalle 20:07. Il compito chiuso diventa «errore» col motivo, e Nicola lo può ridare.
+**Gli orfani, ogni 15 minuti.** Lo stesso flusso chiede al Pannello di chiudere i compiti dell'ufficio rimasti aperti
+da più di un'ora (il compito non è arrivato all'AD, l'AD non ha risposto, o il ritorno è andato perso). Prima restavano
+«in corso» per sempre: il 9/12 ce n'era uno fermo dalle 20:07. Il compito chiuso diventa «errore» col motivo, e Nicola
+lo può ridare. Si chiama «orfani» e non «battito»: nella pagina dell'ufficio il battito è già il segno di vita della
+macchina. Un compito vero può restare aperto al massimo circa 38 minuti (i 30 che il 90b aspetta la routine, più i
+tentativi del ritorno e i 3 minuti di attesa del 28): l'ora lascia margine.
 
 **Come lavora.** Due chiamate al Pannello, tutte e due col segreto del 28 (la stessa credenziale «MyCity - Segreto
-compiti dell'Ufficio»): `POST /api/ufficio/turno` con `{ quanti, convoca, prova }` e `POST /api/ufficio/battito` con
-`{ prova }`. Il Pannello scrive la riga, la manda al 28 con `fonte: "turno"`, e il 28 chiama «90b · Chiedi all'AD per
+compiti dell'Ufficio»): `POST /api/ufficio/turno` con `{ quanti, convoca, prova }` e `POST /api/ufficio/orfani` con
+`{ prova }`. Il Pannello scrive davvero solo con `prova: false`, che il flusso manda soltanto in MODALITA `vero`: un
+corpo vuoto o storto resta una prova. Il Pannello scrive la riga, la manda al 28 con `fonte: "turno"`, e il 28 chiama «90b · Chiedi all'AD per
 l'Ufficio». Un secondo turno nelle 20 ore dopo il primo non parte (risponde `gia`). Se il turno non parte, l'errore
-va al «99 · Avvisi errori»; se il battito non riesce, Nicola lo sa una volta sola e poi quando torna a funzionare.
+va al «99 · Avvisi errori»; se il giro degli orfani non riesce, Nicola lo sa una volta sola (anche se il numero nel
+motivo cambia da un giro all'altro) e poi quando torna a funzionare.
 
 **Quanto costa.** Un giro della routine a settimana (sul tetto di 40 al giorno), e dentro i 4 senior: fra 0,6 e 0,8
 milioni di token a settimana, sotto il tetto di 0,9 milioni che il capo del personale aveva messo per il turno. È una
@@ -501,9 +506,12 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   non risponde arrivano i titoli per fonte; senza novità nessun messaggio.
 - **25 · Numeri del mattino e della sera** — alle 6 il piano del mattino, alle 18 il report della sera;
   dal 9/12/2026 anche alle 12 il **punto di mezzogiorno** e il venerdì alle 15 la **review della settimana**,
-  le due cadenze del server che mancavano. Mezzogiorno parla solo se dal giro prima si è mosso un numero o si
-  è acceso un segnale nuovo: senza novità non chiama l'AD e non scrive (il server faceva lo stesso). La review
-  confronta i numeri con quelli della review di una settimana prima. Del ritmo del venerdì del server qui c'è la
+  le due cadenze del server che mancavano. Mezzogiorno parla solo se dal giro prima è successo qualcosa: un
+  ordine, un pagamento, un cliente, una recensione o un negozio in più, un problema cresciuto (ordini fermi,
+  pagamenti fermi, carrelli da recuperare) o un tipo di segnale che prima non c'era. Le finestre «ultime 24 ore»
+  che scorrono non contano: un ordine di ieri che esce dalla finestra non è una notizia. Senza novità non chiama
+  l'AD e non scrive (il server faceva lo stesso). La sera confronta coi numeri del mattino dello stesso giorno, non
+  col giro di mezzogiorno. La review confronta i numeri con quelli della review di una settimana prima. Del ritmo del venerdì del server qui c'è la
   parte coi numeri: calibrazione, radiografia e lettera a Nicola scrivevano nella memoria, e la routine non può.
   I numeri li calcola lo stesso codice del 17 (`17-analisi-marketplace/codice/calcola-numeri.js`), il
   testo lo scrive l'AD tramite «Chiedi all'AD». Se l'AD non risponde arrivano i soli numeri, detto.

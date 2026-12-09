@@ -31,6 +31,13 @@ if (ds) {
     ? `• Rispetto a una settimana fa: ordini in 7 giorni ${segno((ds.delta || {}).ordini_7g)} · incasso ${segno((ds.delta || {}).incasso_7g)}${typeof (ds.delta || {}).incasso_7g === 'number' ? ' €' : ''}`
     : '• Prima review: niente confronto con la settimana prima');
 }
+const dm = lavoro.dati.da_stamattina;
+if (dm) {
+  const segno = (x) => (typeof x === 'number' ? `${x > 0 ? '+' : ''}${String(x).replace('.', ',')}` : 'non misurato');
+  numeri.push(dm.mattino
+    ? `• Rispetto a stamattina: ordini nuovi ${segno((dm.delta || {}).ordini_creati)} · pagati ${segno((dm.delta || {}).ordini_pagati)} · clienti nuovi ${segno((dm.delta || {}).clienti)}`
+    : '• Stamattina il giro non c\'è stato: niente confronto');
+}
 const PALLINO ={ rosso: '🔴', giallo: '🟡', verde: '🟢' };
 const blocchi = [`${titolo} · ${esc(ora)}${VERO ? '' : ' · 🧪 prova'}`];
 if (testoAD) blocchi.push(esc(testoAD));

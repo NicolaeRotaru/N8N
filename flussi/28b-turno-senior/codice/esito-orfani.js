@@ -1,6 +1,6 @@
-// 28b · Com'è andato il controllo della coda — legge la risposta del Pannello (POST /api/ufficio/battito).
+// 28b · Com'è andato il giro degli orfani — legge la risposta del Pannello (POST /api/ufficio/orfani).
 //
-// Il Pannello (ad-mycity, pannello/src/app/api/ufficio/battito/route.ts) chiude in «errore» i compiti dell'ufficio
+// Il Pannello (ad-mycity, pannello/src/app/api/ufficio/orfani/route.ts) chiude in «errore» i compiti dell'ufficio
 // rimasti senza risposta per più di un'ora, e risponde { ok, aperti, chiusi: [{ id, chi, minuti }] }.
 // Gira ogni 15 minuti, quindi non manda un errore al 99 a ogni giro: come il «22 · Sito che risponde», scrive a
 // Nicola solo quando qualcosa cambia (un compito chiuso, il controllo che smette di funzionare o che riparte).
@@ -10,11 +10,13 @@ const VERO = String(cfg.MODALITA || '').trim().toLowerCase() === 'vero';
 const statico = $getWorkflowStaticData('global');
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const j = $('Battito: chiama il Pannello').first().json || {};
+const j = $('Orfani: chiama il Pannello').first().json || {};
 const codice = Number(j.statusCode) || 0;
 let corpo = j.body !== undefined ? j.body : j.data;
 if (typeof corpo === 'string') {
-  try { corpo = JSON.parse(corpo); } catch { corpo = { error: corpo.slice(0, 200) }; }
+  // Una pagina al posto dei dati (il 404 di Vercel prima che la rotta esista) non si incolla nel messaggio.
+  const pagina = /^\s*</.test(corpo);
+  try { corpo = JSON.parse(corpo); } catch { corpo = { error: pagina ? `il Pannello ha risposto${codice ? ` ${codice}` : ''} con una pagina invece che coi dati` : corpo.slice(0, 200) }; }
 }
 if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) corpo = {};
 const chiusi = Array.isArray(corpo.chiusi) ? corpo.chiusi.filter((c) => c && typeof c === 'object') : [];
@@ -32,23 +34,25 @@ if (chiusi.length) {
   );
 }
 
-const funziona = codice >= 200 && codice < 300 && (corpo.ok === true || (corpo.ok === false && chiusi.length > 0));
-const prima = statico.battito_guasto || null;
+// Un giro riuscito è un 2xx con ok:true. Se ne ha chiusi alcuni ma non tutti, i chiusi si dicono qui sopra e il resto è un
+// guasto come gli altri: il Pannello lo riprova al giro dopo, e qui lo si dice una volta sola.
+const funziona = codice >= 200 && codice < 300 && corpo.ok === true;
+const prima = statico.orfani_guasto || null;
 let guasto = null;
 if (!funziona) {
   const rete = j.error !== undefined ? (typeof j.error === 'object' && j.error ? j.error.message || j.error.code : j.error) : '';
   guasto = String(corpo.error || rete || (codice ? `il Pannello ha risposto ${codice}` : 'il Pannello non risponde')).slice(0, 200);
-} else if (corpo.ok === false && corpo.error) {
-  // Ha chiuso qualcosa ma non tutto: lo riprova al giro dopo, e lo dice una volta sola.
-  guasto = String(corpo.error).slice(0, 200);
 }
-if (guasto && guasto !== prima) {
+// Lo stesso guasto con numeri o codici diversi a ogni giro («2 compiti…», «3 compiti…») resta lo stesso guasto: si dice
+// una volta sola (collaudo del 10/12). Si confronta il testo senza le cifre.
+const firma = guasto ? guasto.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '#').replace(/\d+/g, '#') : null;
+if (guasto && firma !== prima) {
   righe.push(`⚠️ <b>Il controllo della coda dell'ufficio non riesce</b>: ${esc(guasto)}. Riprovo da solo ogni 15 minuti; te lo dico quando torna a funzionare.`);
 } else if (!guasto && prima) {
   righe.push('✅ <b>Il controllo della coda dell\'ufficio funziona di nuovo.</b>');
 }
 // In prova si ricorda lo stato (come gli altri flussi), ma non si manda niente.
-statico.battito_guasto = guasto;
+statico.orfani_guasto = firma;
 
 return [{ json: {
   manda: VERO && righe.length > 0,

@@ -151,3 +151,17 @@ test('se il ritorno al Pannello cade, il 28 aspetta tre minuti e riprova con lo 
   altrove.nodes.find((n) => n.name === RIPROVA_28).parameters.url = '={{ $json.ritorno }}';
   assert.ok(controlla(altrove).some((p) => /seconda prova/.test(p)));
 });
+
+test("il turno dei senior arriva all'AD detto come tale; un compito dato a mano resta di Nicola (collaudo del 10/12)", async () => {
+  const turno = await controlla_(corpo({ chi: 'AD', esperto: '', fonte: 'turno', compito: "[ufficio] Compito di Nicola per «AD» · turno dei senior partito da solo da n8n il 14/12/2026 alle 07:43.\n\nIl compito:\nIl turno dei senior" }));
+  assert.equal(turno.valido, true);
+  assert.equal(turno.job.dati.fonte, 'turno');
+  assert.match(turno.job.compito, /è il turno dei senior/);
+  assert.match(turno.job.compito, /Non l'ha scritto Nicola a mano/);
+  for (const fonte of ['pannello', undefined, 'TURNO', 'turno ']) {
+    const mano = await controlla_(corpo({ fonte }));
+    assert.equal('fonte' in mano.job.dati, false, `fonte ${JSON.stringify(fonte)}: non è un turno`);
+    assert.match(mano.job.compito, /scritto lui stesso/);
+    assert.doesNotMatch(mano.job.compito, /turno dei senior/);
+  }
+});
