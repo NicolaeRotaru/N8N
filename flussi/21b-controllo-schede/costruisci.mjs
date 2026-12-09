@@ -104,7 +104,7 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
       '**Generato** da `N8N/flussi/21b-controllo-schede/costruisci.mjs`: le modifiche vanno fatte lì.',
     ].join('\n') } });
 
-  return { name: NOME_21B, nodes: nodi, connections: collega, settings: impostazioni(errorWorkflow, { saveDataSuccessExecution: 'all' }) };
+  return { name: NOME_21B, nodes: nodi, connections: collega, settings: impostazioni(errorWorkflow, { saveDataSuccessExecution: 'all', availableInMCP: true }) };
 }
 
 export const controlla = (w) => controllaBase(w);
