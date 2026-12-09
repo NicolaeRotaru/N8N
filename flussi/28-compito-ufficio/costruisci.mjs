@@ -24,6 +24,7 @@ export const NOME_28 = "28 · Compito dall'Ufficio";
 export const PERCORSO_WEBHOOK_28 = 'mycity-compito-ufficio';
 export const NOME_SEGRETO_28 = "MyCity - Segreto compiti dell'Ufficio";
 export const CHIEDI_ID = 'fRtCLoVmjbbWo9uB'; // «90 · Chiedi all'AD»
+export const PANNELLO_URL = 'https://ad-mycity.vercel.app'; // il Pannello in produzione: unico indirizzo dove il 28 rimanda la risposta
 const AD = { id: CHIEDI_ID, nome: NOMI.chiediAllAd };
 
 /**
@@ -55,7 +56,8 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
   nodi.push(
     { id: randomUUID(), name: 'Dal Pannello', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: pos(0), webhookId: webhookId || randomUUID(),
       parameters: { httpMethod: 'POST', path: PERCORSO_WEBHOOK_28, authentication: 'headerAuth', responseMode: 'responseNode', options: {} }, credentials: cred },
-    nodoConfig([['PANNELLO_URL', '']], pos(1)),
+    // L'indirizzo del Pannello è fisso (9/12/2026): la risposta dell'AD, col segreto, torna solo lì e mai a un indirizzo scelto da chi manda il compito.
+    nodoConfig([['PANNELLO_URL', PANNELLO_URL]], pos(1)),
     { id: randomUUID(), name: 'Controlla il compito', type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(2), parameters: { jsCode: codice('controlla-compito.js') } },
     { id: randomUUID(), name: 'Valido?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(3), parameters: condizione('={{ $json.valido === true }}') },
     rispondi('Rifiuta', '={{ JSON.stringify({ ok: false, errore: $json.motivo }) }}', 400, pos(4, 1)),
