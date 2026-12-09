@@ -9,6 +9,7 @@ import { costruisci, controlla, LETTURE_21B } from '../21b-controllo-schede/cost
 
 const QUI = new URL('../21b-controllo-schede/codice/', import.meta.url);
 const ELENCA = readFileSync(new URL('elenca-foto.js', QUI), 'utf8');
+const RICORDA = readFileSync(new URL('ricorda.js', QUI), 'utf8');
 const CONTROLLA = readFileSync(new URL('controlla-schede.js', QUI), 'utf8');
 const VERI = JSON.parse(readFileSync(new URL('./fixture/schede-prodotto-2026-12-09.json', import.meta.url), 'utf8'));
 
@@ -31,7 +32,8 @@ const buona = (extra = {}) => ({
 });
 
 /** Esegue i due nodi Code come in n8n. `teste`: url → [stato, tipo, byte, etag] | 'rete' (errore di rete). */
-async function gira({ prodotti = [buona()], categorie = VERI.categorie, negozi = VERI.negozi, varianti = [], teste = {}, cfg = {}, statico = {}, adesso = MARTEDI, letture = {} } = {}) {
+/** `telegram`: cosa risponde Telegram quando c'è un messaggio ('ok' → «Ricorda» scrive la memoria, 'errore' → si ferma). */
+async function gira({ prodotti = [buona()], categorie = VERI.categorie, negozi = VERI.negozi, varianti = [], teste = {}, cfg = {}, statico = {}, adesso = MARTEDI, letture = {}, telegram = 'ok' } = {}) {
   const nodi = {
     Config: config(cfg),
     'Leggi i prodotti': letture.prodotti || risposta(prodotti),
@@ -49,7 +51,13 @@ async function gira({ prodotti = [buona()], categorie = VERI.categorie, negozi =
     return { json: { statusCode: t[0], headers: { 'content-type': t[1], 'content-length': String(t[2]), etag: `"${t[3]}"` } } };
   });
   const r = (await eseguiCodice(CONTROLLA, { nodi, statico, nascondi: ['URL'], adesso }))[0].json;
-  return { ...r, elenco };
+  let ricorda = null;
+  if (r.manda) {
+    nodi['Controlla le schede'] = [{ json: r }];
+    const input = telegram === 'ok' ? [{ json: { message_id: 1, chat: { id: 1 } } }] : [{ json: { error: { message: 'Bad Request: chat not found' } } }];
+    ricorda = await eseguiCodice(RICORDA, { nodi, statico, input }).then((x) => x[0].json, (e) => ({ errore: e.message }));
+  }
+  return { ...r, elenco, ricorda };
 }
 const regole = (r, id = 'p-buona') => (r.schede.find((s) => s.id === id)?.problemi || []).map((x) => x.regola);
 const problema = (r, regola, id = 'p-buona') => r.schede.find((s) => s.id === id)?.problemi.find((x) => x.regola === regola);
@@ -129,7 +137,8 @@ test('«nessun allergene» con il sesamo negli ingredienti è una contraddizione
 
 test('le «tracce» non dichiarate sono da sistemare, non da sistemare subito', async () => {
   const r = await gira({ prodotti: [buona({ attributes: { ...buona().attributes, ingredienti: 'Semola di grano duro, acqua. Può contenere tracce di soia', allergeni: 'Glutine' } })] });
-  assert.equal(problema(r, 'allergene-non-dichiarato').gravita, 'medio');
+  assert.equal(problema(r, 'tracce-non-dichiarate').gravita, 'medio');
+  assert.ok(!regole(r).includes('allergene-non-dichiarato'), 'la soia è solo nelle tracce');
 });
 
 test('«vegano» col latte negli ingredienti è grave; senza ingredienti è da controllare', async () => {
@@ -162,9 +171,10 @@ test('i grammi di proteine nella descrizione non sono il peso della confezione',
   assert.ok(!regole(r).includes('peso-diverso'), JSON.stringify(r.schede[0].problemi));
 });
 
-test('due pesi diversi nel testo e nessun campo peso: grave; uno solo: va messo nel campo', async () => {
+test('due pesi diversi nel testo e nessun campo peso: da sistemare; uno solo: va messo nel campo', async () => {
+  // Senza il campo peso non si sa quale dei due è giusto: è da sistemare, non «subito» (il collaudo: troppi falsi allarmi).
   const due = await gira({ prodotti: [buona({ name: 'Pesto 120g', description: 'Pesto genovese in vasetto da 130 g, pronto per la pasta di ogni giorno.', attributes: { ...buona().attributes, peso: '' } })] });
-  assert.equal(problema(due, 'peso-diverso').gravita, 'grave');
+  assert.equal(problema(due, 'peso-diverso').gravita, 'medio');
   const uno = await gira({ prodotti: [buona({ name: 'Pesto 120g', description: 'Pesto genovese pronto per la pasta di ogni giorno, fatto a mano.', attributes: { ...buona().attributes, peso: '' } })] });
   assert.equal(problema(uno, 'peso-solo-nel-testo').gravita, 'minore');
 });
@@ -310,4 +320,271 @@ test('il flusso: controlli a posto, solo letture, nessuna colonna dei clienti, a
   assert.equal(w.nodes.find((n) => n.type === 'n8n-nodes-base.scheduleTrigger').parameters.rule.interval[0].expression, '20 7 * * *');
   assert.equal(w.nodes.find((n) => n.name === 'Config').parameters.assignments.assignments.find((a) => a.name === 'MODALITA').value, 'prova');
   assert.ok(!w.nodes.some((n) => /anthropic|openai|gemini|lmChat/i.test(n.type)), 'nessuna IA');
+});
+
+// ---- il collaudo del 9/12/2026: una prova per ogni difetto trovato ------------------------------------------
+
+const ingr = (ingredienti, allergeni, extra = {}) => buona({ ...extra, attributes: { ...buona().attributes, ingredienti, allergeni, ...(extra.attributes || {}) } });
+
+test('collaudo 1 · zero schede quando ieri erano 8: «non controllato», nessun «risolto», memoria intatta', async () => {
+  const statico = {};
+  await gira({ prodotti: [buona({ stock: 0 })], statico });
+  const chiaviPrima = [...statico.ultime_chiavi];
+  const vuoto = await gira({ prodotti: [], statico });
+  assert.equal(vuoto.cieco, true);
+  assert.doesNotMatch(vuoto.messaggio, /combaciano|risolt/);
+  assert.match(vuoto.messaggio, /non ho potuto leggere i prodotti/);
+  assert.deepEqual(statico.ultime_chiavi, chiaviPrima, 'i problemi di ieri restano');
+  const ancora = await gira({ prodotti: [], statico });
+  assert.equal(ancora.manda, false, 'il secondo giorno cieco non riscrive');
+  const torna = await gira({ prodotti: [buona({ stock: 0 })], statico });
+  assert.equal(torna.risolte.length, 0, 'tornare a vedere non è «risolto»');
+  assert.equal(torna.manda, true, 'dice che è tornato a vedere');
+});
+
+test('collaudo 1 · categorie non lette: i problemi degli alimenti di ieri restano aperti, non «risolti»', async () => {
+  const statico = {};
+  const senza = { prodotti: [ingr('', '')] };
+  await gira({ ...senza, statico });
+  assert.ok(statico.ultime_chiavi.includes('p-buona|allergeni-mancano'));
+  const cieche = await gira({ ...senza, statico, letture: { categorie: [{ json: { statusCode: 500, body: 'errore' } }] } });
+  assert.equal(cieche.risolte.length, 0);
+  assert.ok(cieche.portate.includes('p-buona|allergeni-mancano'));
+  assert.match(cieche.messaggio, /già visti? non si (è|sono) potut/);
+  assert.ok(cieche.memoria_nuova.ultime_chiavi.includes('p-buona|allergeni-mancano'));
+});
+
+test('collaudo 1 · una foto con errore di rete: la foto rotta di ieri resta aperta', async () => {
+  const statico = {};
+  await gira({ statico, teste: { [foto(1)]: [404, 'application/json', 80, 'x'] } });
+  assert.ok(statico.ultime_chiavi.includes('p-buona|foto-rotta'));
+  const rete = await gira({ statico, teste: { [foto(1)]: 'rete' } });
+  assert.equal(rete.risolte.length, 0);
+  assert.ok(rete.portate.includes('p-buona|foto-rotta'));
+});
+
+test('collaudo 1 · lettura parziale dei prodotti: una scheda non arrivata non è «risolta»', async () => {
+  const statico = {};
+  await gira({ prodotti: [buona({ stock: 0 }), buona({ id: 'p2', stock: 0 })], statico });
+  const parziale = [{ json: { statusCode: 206, headers: { 'content-range': '0-0/2' }, body: [buona({ stock: 0 })] } }];
+  const r = await gira({ statico, letture: { prodotti: parziale } });
+  assert.ok(r.portate.includes('p2|in-vendita-senza-scorte'));
+  assert.equal(r.risolte.length, 0);
+});
+
+test('collaudo 2 · «Senza glutine» o «Non contiene latte» nel campo allergeni non sono dichiarazioni', async () => {
+  const sg = await gira({ prodotti: [ingr('Farina di frumento, acqua, sale', 'Senza glutine')] });
+  assert.equal(problema(sg, 'allergene-non-dichiarato').gravita, 'grave');
+  assert.equal(problema(sg, 'senza-glutine-falso').gravita, 'grave');
+  const nl = await gira({ prodotti: [ingr('Semola di grano duro, latte, sale', 'Glutine. Non contiene latte')] });
+  assert.match(problema(nl, 'allergene-non-dichiarato').frase, /latte/);
+});
+
+test('collaudo 3 · parole degli allergeni che mancavano', async () => {
+  const casi = [
+    ['Farina 00, acqua', 'glutine'], ['Semolino, zucchero', 'glutine'], ['Pangrattato, olio', 'glutine'], ['Cous cous, verdure', 'glutine'],
+    ['Riso, grana, olio', 'latte'], ['Zucchero, siero di latte in polvere', 'latte'], ['Caseinato di sodio, acqua', 'latte'],
+    ['Trota affumicata, sale', 'pesce'], ['Surimi, amido', 'pesce'], ['Capesante, burro', 'molluschi'], ['Canocchie, pomodoro', 'crostacei'],
+    ['Vino, E-224', 'solfiti'], ['Noccioline tostate, sale', 'arachidi'],
+  ];
+  for (const [ingredienti, atteso] of casi) {
+    const r = await gira({ prodotti: [ingr(ingredienti, 'Sedano')] });
+    assert.match(problema(r, 'allergene-non-dichiarato')?.frase || '(nessuno)', new RegExp(atteso), ingredienti);
+  }
+});
+
+test('collaudo 4 · le tracce non abbassano gli allergeni veri, e quelle non dette si segnalano', async () => {
+  const r = await gira({ prodotti: [ingr('Semola di grano duro, latte. Può contenere tracce di soia.', 'Glutine')] });
+  assert.match(problema(r, 'allergene-non-dichiarato').frase, /latte/);
+  assert.equal(problema(r, 'allergene-non-dichiarato').gravita, 'grave');
+  assert.match(problema(r, 'tracce-non-dichiarate').frase, /soia/);
+  const dette = await gira({ prodotti: [ingr('Semola di grano duro. Può contenere tracce di soia.', 'Glutine. Può contenere soia')] });
+  assert.ok(!regole(dette).includes('tracce-non-dichiarate'));
+  const nessuno = await gira({ prodotti: [ingr('Riso, acqua. Prodotto in uno stabilimento che usa sesamo.', 'Nessun allergene')] });
+  assert.ok(!regole(nessuno).includes('allergeni-contraddetti'));
+  assert.equal(problema(nessuno, 'tracce-non-dichiarate').gravita, 'medio');
+});
+
+test('collaudo 5 · una sottocategoria di Alimentari senza l’obbligo scritto è comunque un alimento', async () => {
+  const categorie = [
+    { id: 'radice', name: 'Alimentari', slug: 'alimentari', parent_id: null, richiede_dichiarazioni_alimentari: true },
+    { id: 'figlia', name: 'Latticini', slug: 'latticini', parent_id: 'radice', richiede_dichiarazioni_alimentari: false },
+    { id: 'nipote', name: 'Yogurt', slug: 'yogurt', parent_id: 'figlia', richiede_dichiarazioni_alimentari: false },
+  ];
+  const r = await gira({ prodotti: [ingr('', '', { category_id: 'nipote' })], categorie });
+  assert.ok(regole(r).includes('allergeni-mancano'));
+});
+
+test('collaudo 6 · niente falsi allergeni, e il campo accetta le parole degli ingredienti', async () => {
+  const puliti = ['Noci di cocco, zucchero', 'Semola di mais, acqua', 'Panna di soia, zucchero', 'Yogurt di cocco, fermenti', 'Burro di cacao, zucchero', 'Riso, burro di arachidi'];
+  for (const i of puliti) {
+    const r = await gira({ prodotti: [ingr(i, 'Soia, arachidi')] });
+    const p = problema(r, 'allergene-non-dichiarato');
+    assert.ok(!p || !/latte|frutta a guscio|glutine/.test(p.frase), `${i}: ${p && p.frase}`);
+  }
+  const campo = [
+    ['Mandorle, zucchero', 'Frutta secca'], ['Latte, fermenti', 'Prodotti lattiero-caseari'], ['Farro, acqua', 'Farro'],
+    ['Tonno, olio', 'Pesci'], ['Gamberi, riso', 'Gamberi'], ['Cozze, vino', 'Cozze, solfiti'], ['Vino, anidride solforosa E220', 'E220'], ['Ceci, tahina', 'Tahina'],
+  ];
+  for (const [i, a] of campo) {
+    const r = await gira({ prodotti: [ingr(i, a)] });
+    assert.ok(!regole(r).includes('allergene-non-dichiarato'), `${i} / ${a}: ${JSON.stringify(problema(r, 'allergene-non-dichiarato'))}`);
+  }
+});
+
+test('collaudo 7 · pesi scritti in tanti modi: nessun falso allarme', async () => {
+  const casi = [
+    ['Yogurt 2x125 g', '250 g'], ['Birra 6x33cl', '1980 ml'], ['Tè verde 20 filtri da 2 g', '40 g'], ['Farina 1/2 kg', '500 g'],
+    ['Riso 1.000 g', '1 kg'], ['Formaggio 450-500 g', '500 g'], ['Prosciutto 2 hg', '200 g'], ['Latte 1 litro', '1000 ml'],
+  ];
+  for (const [name, peso] of casi) {
+    const r = await gira({ prodotti: [buona({ name, description: 'Prodotto della bottega, scelto ogni giorno dal titolare con cura.', attributes: { ...buona().attributes, peso } })] });
+    assert.ok(!regole(r).includes('peso-diverso'), `${name} / ${peso}: ${JSON.stringify(problema(r, 'peso-diverso'))}`);
+  }
+  const varianti = await gira({ prodotti: [buona({ name: 'Caffè 250 g', has_variants: true, attributes: { ...buona().attributes, peso: '500 g' } })], varianti: [{ id: 'v', product_id: 'p-buona', label: '500 g', stock: 3 }] });
+  assert.ok(!regole(varianti).includes('peso-diverso'), 'con le varianti ogni variante ha il suo peso');
+  const vero = await gira({ prodotti: [buona({ name: 'Yogurt 2x125 g', attributes: { ...buona().attributes, peso: '125 g' } })] });
+  assert.equal(problema(vero, 'peso-diverso').gravita, 'grave', '2x125 g sono 250 g, non 125 g');
+});
+
+test('collaudo 8 · prezzo nel nome: sconti, «da», migliaia e due numeri non sono errori', async () => {
+  const puliti = [['Pane 2 € di sconto', 3.5], ['Torte da 15 €', 3.5], ['Bici 1.200 €', 1200], ['Box 10 € invece di 12 €', 10], ['Era 15 € ora 3,50 €', 3.5]];
+  for (const [name, price] of puliti) {
+    const r = await gira({ prodotti: [buona({ name, price })] });
+    assert.ok(!regole(r).includes('prezzo-nel-nome'), `${name}: ${JSON.stringify(problema(r, 'prezzo-nel-nome'))}`);
+  }
+  const sbagliato = await gira({ prodotti: [buona({ name: 'Pane 4 €', price: 3.5 })] });
+  assert.equal(problema(sbagliato, 'prezzo-nel-nome').gravita, 'grave');
+});
+
+test('collaudo 9 e 10 · negozi non letti o varianti a metà: niente «negozio che non esiste» né «varianti assenti»', async () => {
+  const neg = await gira({ letture: { negozi: [{ json: { error: { message: 'timeout' } } }] } });
+  assert.ok(!regole(neg).includes('negozio-manca'));
+  assert.ok(neg.gap.some((g) => /negozi: non letti/.test(g)));
+  const meta = [{ json: { statusCode: 206, headers: { 'content-range': '0-0/2' }, body: [{ id: 'v1', product_id: 'altro', label: 'x', stock: 1 }] } }];
+  const v = await gira({ prodotti: [buona({ has_variants: true })], letture: { varianti: meta } });
+  assert.ok(!regole(v).includes('varianti-mancano'));
+});
+
+test('collaudo 11 e 18 · il flusso salva ogni esecuzione e le letture riprovano su un errore del server', () => {
+  const w = costruisci({ telegram: { id: 't', name: 'T' }, chatId: '1', marketplace: 'm', errorWorkflow: 'e' });
+  assert.equal(w.settings.saveDataSuccessExecution, 'all', 'il messaggio rimanda all’esecuzione: deve esserci');
+  for (const [nome] of LETTURE_21B) {
+    const n = w.nodes.find((x) => x.name === nome);
+    assert.equal(n.parameters.options.response.response.neverError, false, nome);
+    assert.equal(n.retryOnFail, true, nome);
+  }
+});
+
+test('collaudo 12 · la memoria si scrive solo dopo Telegram; se Telegram sbaglia domani riparte', async () => {
+  const statico = {};
+  const r = await gira({ prodotti: [buona({ stock: 0 })], statico, telegram: 'errore' });
+  assert.equal(r.manda, true);
+  assert.match(r.ricorda.errore, /Telegram non ha preso/);
+  assert.equal(statico.ultime_chiavi, undefined, 'niente memoria se il messaggio non è partito');
+  const domani = await gira({ prodotti: [buona({ stock: 0 })], statico });
+  assert.equal(domani.manda, true);
+  assert.ok(Array.isArray(statico.ultime_chiavi));
+  const w = costruisci({ telegram: { id: 't', name: 'T' }, chatId: '1', marketplace: 'm', errorWorkflow: 'e' });
+  assert.equal(w.connections['Scrivi a Nicola'].main[0][0].node, 'Ricorda');
+});
+
+test('collaudo 13 · tolte le cose meno urgenti, un negozio senza gravi non resta col titolo vuoto', async () => {
+  const sdg = '11111111-1111-1111-1111-111111111111';
+  const negozi = VERI.negozi.map((n) => ({ ...n }));
+  const idSdg = negozi.find((n) => n.store_name === 'SDG Agenzia').id;
+  const minori = Array.from({ length: 70 }, (_, i) => buona({ id: `m${i}`, seller_id: idSdg || sdg, name: `Scheda con un nome piuttosto lungo numero ${i}`, tags: [], unit: null, condition: null }));
+  const gravi = Array.from({ length: 12 }, (_, i) => buona({ id: `g${i}`, name: `Grave ${i}`, price: 0 }));
+  const r = await gira({ prodotti: [...minori, ...gravi], negozi });
+  assert.ok(r.messaggio.length <= 4096);
+  assert.match(r.messaggio, /manca il prezzo/);
+  assert.doesNotMatch(r.messaggio, /<b>SDG Agenzia<\/b>\n\n/);
+  assert.doesNotMatch(r.messaggio, /<b>SDG Agenzia<\/b>\s*$/m);
+});
+
+test('collaudo 14 e 17 · riepilogo per tipo con etichette fisse; il taglio finale lascia solo righe intere', async () => {
+  const tante = Array.from({ length: 400 }, (_, i) => buona({ id: `p${i}`, name: `Prodotto ${i} ${'x'.repeat(60)}`, price: 0, attributes: { ...buona().attributes, allergeni: '' } }));
+  const r = await gira({ prodotti: tante });
+  assert.ok(r.messaggio.length <= 4096, `lunghezza ${r.messaggio.length}`);
+  assert.equal(r.raggruppato, true);
+  assert.match(r.messaggio, /mancano gli allergeni — 400 schede/);
+  assert.match(r.messaggio, /manca il prezzo — 400 schede/);
+  for (const riga of r.messaggio.split('\n')) {
+    for (const t of ['b', 'i']) assert.equal((riga.match(new RegExp(`<${t}>`, 'g')) || []).length, (riga.match(new RegExp(`</${t}>`, 'g')) || []).length, riga);
+    assert.doesNotMatch(riga, /&[a-z]*$/, 'nessuna entità tagliata a metà');
+  }
+});
+
+test('collaudo 15 · «XXXL» è una taglia, «xxx» è un segnaposto', async () => {
+  const taglia = await gira({ prodotti: [buona({ name: 'Felpa taglia XXXL', category_id: 'e23a7aab-8204-4b73-80c4-04c18a232384' })] });
+  assert.ok(!regole(taglia).includes('testo-segnaposto'));
+  const segnaposto = await gira({ prodotti: [buona({ description: 'Prezzo xxx, descrizione da scrivere ancora per bene.' })] });
+  assert.ok(regole(segnaposto).includes('testo-segnaposto'));
+});
+
+test('collaudo 16 · senza impronta del file: stesso indirizzo in due schede sì, indirizzi diversi no', async () => {
+  const comune = foto(7);
+  const teste = { [comune]: [200, 'image/jpeg', 90000, ''], [foto(8)]: [200, 'image/jpeg', 90000, ''], [foto(9)]: [200, 'image/jpeg', 90000, ''] };
+  const stesso = await gira({ prodotti: [buona({ images: [comune] }), buona({ id: 'p2', images: [comune] })], teste });
+  assert.ok(regole(stesso).includes('foto-in-altra-scheda'));
+  const diversi = await gira({ prodotti: [buona({ images: [foto(8)] }), buona({ id: 'p2', images: [foto(9)] })], teste });
+  assert.ok(!regole(diversi).includes('foto-in-altra-scheda'));
+});
+
+test('collaudo 18 · se le risposte delle foto non sono allineate, nessuna foto è «rotta»: sono tutte «non aperte»', async () => {
+  const prodotti = [buona()];
+  const nodi = {
+    Config: config(), 'Leggi i prodotti': risposta(prodotti), 'Leggi le categorie': risposta(VERI.categorie),
+    'Leggi i negozi': risposta(VERI.negozi), 'Leggi le varianti': risposta([]),
+  };
+  nodi['Elenca le foto'] = await eseguiCodice(ELENCA, { nodi, nascondi: ['URL'] });
+  nodi['Controlla le foto'] = [{ json: { statusCode: 404, headers: {} } }]; // una risposta per due foto
+  const r = (await eseguiCodice(CONTROLLA, { nodi, nascondi: ['URL'], adesso: MARTEDI }))[0].json;
+  assert.ok(!regole(r).includes('foto-rotta'));
+  assert.ok(r.gap.some((g) => /2 non aperte/.test(g)));
+});
+
+test('collaudo 7 · un intervallo di peso («450-500 g») non è un peso da confrontare', async () => {
+  const r = await gira({ prodotti: [buona({ name: 'Formaggio 450-500 g', description: 'Forma intera tagliata al banco, stagionatura di dodici mesi.', attributes: { ...buona().attributes, peso: '480 g' } })] });
+  assert.ok(!regole(r).includes('peso-diverso'), JSON.stringify(problema(r, 'peso-diverso')));
+});
+
+test('collaudo 17 · anche raggruppato troppo lungo: si taglia a righe intere, mai a metà di un nome', async () => {
+  const nome = (i) => `${'&'.repeat(60)} ${i}`;
+  const cibo = Array.from({ length: 30 }, (_, i) => buona({ id: `a${i}`, name: nome(i), price: 0, compare_at_price: 0, images: [], description: '', stock: -1,
+    tolto_dallo_staff_at: '2026-12-01T10:00:00Z', condition: 'usato', has_variants: true, attributes: {} }));
+  const senzaCategoria = Array.from({ length: 30 }, (_, i) => buona({ id: `b${i}`, name: nome(100 + i), category_id: null }));
+  const r = await gira({ prodotti: [...cibo, ...senzaCategoria] });
+  assert.equal(r.raggruppato, true);
+  assert.ok(r.messaggio.length <= 4096, `lunghezza ${r.messaggio.length}`);
+  assert.match(r.messaggio, /L’elenco continua/);
+  for (const riga of r.messaggio.split('\n').filter((x) => x.startsWith('• '))) assert.match(riga, /(…|e altre \d+)$/, riga);
+});
+
+test('collaudo, secondo giro · gianduia, marzapane, miso; latte di cocco «senza lattosio»; pezzi nel campo peso; «+ IVA»; allergeni vuoti', async () => {
+  for (const [i, atteso] of [['Zucchero, gianduia', 'frutta a guscio'], ['Marzapane, cioccolato', 'frutta a guscio'], ['Miso, acqua', 'soia'], ['Tempeh, sale', 'soia']]) {
+    const r = await gira({ prodotti: [ingr(i, 'Sedano')] });
+    assert.match(problema(r, 'allergene-non-dichiarato')?.frase || '(nessuno)', new RegExp(atteso), i);
+  }
+  const cocco = await gira({ prodotti: [ingr('Latte di cocco, zucchero', 'Nessun allergene', { attributes: { senza_lattosio: true } })] });
+  assert.ok(!regole(cocco).includes('senza-lattosio-da-verificare'));
+  const pezzi = await gira({ prodotti: [buona({ name: 'Mozzarella 125 g', attributes: { ...buona().attributes, peso: '250 g (2 pezzi da 125 g)' } })] });
+  assert.ok(!regole(pezzi).includes('peso-diverso'), JSON.stringify(problema(pezzi, 'peso-diverso')));
+  const iva = await gira({ prodotti: [buona({ name: 'Abbonamento Base — 100 € al mese + IVA', price: 122 })] });
+  assert.ok(!regole(iva).includes('prezzo-nel-nome'));
+  for (const vuoto of [[], '-', 'n/d', {}]) {
+    const r = await gira({ prodotti: [ingr('Semola di grano duro, acqua', vuoto)] });
+    assert.ok(regole(r).includes('allergeni-mancano'), JSON.stringify(vuoto));
+  }
+  const zero = await gira({ prodotti: [] });
+  assert.equal(zero.cieco, true, 'zero schede anche al primo giro è «non controllato»');
+  assert.doesNotMatch(zero.messaggio, /combaciano/);
+});
+
+test('l’indizio dal testo non prende gli abbinamenti per ingredienti: il pesto «per la pasta» non ha il glutine', async () => {
+  const r = await gira({ prodotti: VERI.prodotti });
+  const pesto = r.schede.find((s) => /Pesto/.test(s.nome)).problemi.find((x) => x.regola === 'allergeni-mancano');
+  assert.doesNotMatch(pesto.frase, /glutine/);
+  const pudding = r.schede.find((s) => /Pudding/.test(s.nome)).problemi.find((x) => x.regola === 'allergeni-mancano');
+  assert.match(pudding.frase, /latte/, '«prodotto con latte» resta un indizio');
 });

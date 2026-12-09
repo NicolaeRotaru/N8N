@@ -62,7 +62,10 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
   let prima = 'Config';
   let i = 2;
   for (const [nome, percorso] of LETTURE_21B) {
-    nodi.push(letturaSupabase(nome, percorso, pos(i++), marketplace));
+    // neverError spento: un 5xx diventa errore, si riprova, e se resta rotto arriva come «non letto» (mai come vuoto).
+    const nodo = letturaSupabase(nome, percorso, pos(i++), marketplace);
+    nodo.parameters.options.response.response.neverError = false;
+    nodi.push(nodo);
     vai(prima, nome); prima = nome;
   }
   nodi.push({ id: randomUUID(), name: 'Elenca le foto', type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(i++),
@@ -84,6 +87,10 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
   vai('Controlla le schede', 'Messaggio da mandare?');
   nodi.push(nodoTelegram('Scrivi a Nicola', "={{ $('Controlla le schede').first().json.messaggio }}", pos(i++, -1), telegram));
   vai('Messaggio da mandare?', 'Scrivi a Nicola');
+  // La memoria si scrive solo dopo l'invio: se Telegram non prende il messaggio, domani riparte.
+  nodi.push({ id: randomUUID(), name: 'Ricorda', type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(i++, -1),
+    parameters: { jsCode: readFileSync(join(QUI, 'codice', 'ricorda.js'), 'utf8') } });
+  vai('Scrivi a Nicola', 'Ricorda');
   nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -660],
     parameters: { width: 820, height: 400, content: [
       '## 21b · Controllo delle schede prodotto',
@@ -92,12 +99,12 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
       '',
       "**Quando scrive.** Solo se qualcosa è cambiato dall'ultimo controllo, più un riepilogo il lunedì se restano problemi. Solo con MODALITA = vero. Di notte (SILENZIO) sta zitto.",
       '',
-      "**Regole.** Nessuna IA, nessuna scrittura sul sito. Una tabella che non si legge è «non controllata», mai «a posto».",
+      "**Regole.** Nessuna IA, nessuna scrittura sul sito. Una tabella che non si legge è «non controllata», mai «a posto», e un problema già visto resta aperto finché non si ricontrolla davvero. La memoria si aggiorna dopo che Telegram ha preso il messaggio (nodo «Ricorda»). Ogni esecuzione si salva: l'elenco intero dei problemi è lì.",
       '',
       '**Generato** da `N8N/flussi/21b-controllo-schede/costruisci.mjs`: le modifiche vanno fatte lì.',
     ].join('\n') } });
 
-  return { name: NOME_21B, nodes: nodi, connections: collega, settings: impostazioni(errorWorkflow) };
+  return { name: NOME_21B, nodes: nodi, connections: collega, settings: impostazioni(errorWorkflow, { saveDataSuccessExecution: 'all' }) };
 }
 
 export const controlla = (w) => controllaBase(w);
