@@ -313,8 +313,9 @@ compiti dell'Ufficio»): `POST /api/ufficio/turno` con `{ quanti, convoca, prova
 l'Ufficio». Un secondo turno nelle 20 ore dopo il primo non parte (risponde `gia`). Se il turno non parte, l'errore
 va al «99 · Avvisi errori»; se il battito non riesce, Nicola lo sa una volta sola e poi quando torna a funzionare.
 
-**Quanto costa.** Un giro della routine a settimana (sul tetto di 40 al giorno), e dentro i 4 senior: 0,6-0,7 milioni
-di token a settimana, sotto il tetto di 0,9 milioni che il capo del personale aveva messo per il turno.
+**Quanto costa.** Un giro della routine a settimana (sul tetto di 40 al giorno), e dentro i 4 senior: fra 0,6 e 0,8
+milioni di token a settimana, sotto il tetto di 0,9 milioni che il capo del personale aveva messo per il turno. È una
+stima (un senior misurato costa fra 138 e 169 mila token, più l'AD che li coordina), non ancora misurata su un turno vero.
 
 **Per accenderlo.** Nasce **spento** e in **prova** (le chiamate partono con `prova: true`: il Pannello risponde
 cosa farebbe e non scrive niente). Serve che il Pannello abbia le due rotte nuove (la PR di ad-mycity del 9/12) e che
