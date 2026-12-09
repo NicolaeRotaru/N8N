@@ -45,9 +45,6 @@ export function scegliChiedi(elenco) {
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (nome) => readFileSync(join(QUI, 'codice', nome), 'utf8');
 
-export const RIMANDA_DI_NUOVO = 'Rimanda al Pannello, di nuovo';
-const URL_DI_NUOVO = "={{ $('Componi l\\'esito').first().json.ritorno }}";
-
 export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = {}) {
   const pos = (i, riga = 0) => [i * 230, riga * 200];
   const cred = { httpHeaderAuth: { id: segreto || 'DA_IMPOSTARE', name: NOME_SEGRETO_28 } };
@@ -72,21 +69,9 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
         workflowInputs: { mappingMode: 'defineBelow', value: {}, matchingColumns: [], schema: [], attemptToConvertTypes: false, convertFieldsToString: true },
         mode: 'once', options: { waitForSubWorkflow: true } } },
     { id: randomUUID(), name: "Componi l'esito", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(7), parameters: { jsCode: codice('componi-esito.js') } },
-    // 5 tentativi a 5 secondi (il massimo che n8n accetta). Il 9/12 alle 21:07 tre tentativi in dieci secondi non sono
-    // bastati (EAI_AGAIN, il nome del Pannello non si risolveva) e una risposta di 9.668 caratteri è andata persa.
-    // Se falliscono tutti, si aspettano due minuti e si riprova da capo: un guasto di rete di un minuto non perde più niente.
-    { id: randomUUID(), name: 'Rimanda al Pannello', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(8), retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,
-      onError: 'continueErrorOutput',
+    { id: randomUUID(), name: 'Rimanda al Pannello', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(8), retryOnFail: true, maxTries: 3, waitBetweenTries: 5000,
       parameters: { method: 'POST', url: "={{ $json.ritorno }}", authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
         sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.corpo) }}', options: { timeout: 20000 } },
-      credentials: cred },
-    { id: randomUUID(), name: 'Aspetta 2 minuti', type: 'n8n-nodes-base.wait', typeVersion: 1.1, position: pos(9, 1),
-      parameters: { resume: 'timeInterval', amount: 2, unit: 'minutes' } },
-    // L'uscita d'errore non porta l'esito com'era: si rilegge da «Componi l'esito». Se fallisce anche qui, il flusso
-    // va in errore e il «99 · Avvisi errori» lo dice a Nicola.
-    { id: randomUUID(), name: RIMANDA_DI_NUOVO, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(10, 1), retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,
-      parameters: { method: 'POST', url: URL_DI_NUOVO, authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
-        sendBody: true, specifyBody: 'json', jsonBody: "={{ JSON.stringify($('Componi l\\'esito').first().json.corpo) }}", options: { timeout: 20000 } },
       credentials: cred },
   );
   vai('Dal Pannello', 'Config');
@@ -97,8 +82,6 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
   vai("Per l'AD", "Chiedi all'AD");
   vai("Chiedi all'AD", "Componi l'esito");
   vai("Componi l'esito", 'Rimanda al Pannello');
-  vai('Rimanda al Pannello', null, 'Aspetta 2 minuti');
-  vai('Aspetta 2 minuti', RIMANDA_DI_NUOVO);
   nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -560],
     parameters: { width: 760, height: 320, content: [
       "## 28 · Compito dall'Ufficio",
@@ -117,21 +100,12 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
 }
 
 export function controlla(w) {
-  const problemi = controllaBase(w, { scrittureAmmesse: ['Rimanda al Pannello', RIMANDA_DI_NUOVO] });
+  const problemi = controllaBase(w, { scrittureAmmesse: ['Rimanda al Pannello'] });
   const webhook = w.nodes.find((n) => n.type === 'n8n-nodes-base.webhook');
   if (!webhook || webhook.parameters.authentication !== 'headerAuth') problemi.push('il webhook non chiede il segreto');
   const ritorno = w.nodes.find((n) => n.name === 'Rimanda al Pannello');
   if (!ritorno || ritorno.parameters.url !== '={{ $json.ritorno }}') problemi.push('la risposta non torna all\'indirizzo controllato');
   if (ritorno && ritorno.credentials?.httpHeaderAuth?.id !== webhook?.credentials?.httpHeaderAuth?.id) problemi.push('il ritorno non porta lo stesso segreto del webhook');
-  // Il secondo giro va allo stesso indirizzo controllato, con lo stesso segreto, e parte solo dall'uscita d'errore.
-  const diNuovo = w.nodes.find((n) => n.name === RIMANDA_DI_NUOVO);
-  if (diNuovo) {
-    if (diNuovo.parameters.url !== URL_DI_NUOVO) problemi.push('il secondo giro non torna all\'indirizzo controllato');
-    if (diNuovo.credentials?.httpHeaderAuth?.id !== webhook?.credentials?.httpHeaderAuth?.id) problemi.push('il secondo giro non porta lo stesso segreto del webhook');
-    const uscite = w.connections['Rimanda al Pannello']?.main || [];
-    if ((uscite[0] || []).length) problemi.push('dopo una consegna riuscita non deve partire niente');
-    if (ritorno?.onError !== 'continueErrorOutput' || !(uscite[1] || []).some((v) => v.node === 'Aspetta 2 minuti')) problemi.push('se il ritorno fallisce, il secondo giro non parte');
-  }
   // Il nodo deve sapere quale flusso chiamare: senza id partirebbe nel vuoto (collaudo dell'8/12).
   const chiedi = w.nodes.find((n) => n.name === "Chiedi all'AD");
   if (!chiedi || !/^[A-Za-z0-9]{8,}$/.test(String(chiedi.parameters?.workflowId?.value ?? ''))) problemi.push('il nodo «Chiedi all\'AD» non sa quale flusso chiamare');
