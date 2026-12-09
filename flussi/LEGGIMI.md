@@ -448,6 +448,19 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   carrelli (chiedeva la colonna `id`, che `abandoned_carts` non ha: risposta 400) e gli ordini in
   ritardo (cercava `expected_delivery`, che non esiste: lo slot è un testo, «Oggi · 11:00–13:00»).
   Il 25/11 i due numeri veri erano 4 e 4.
+- **21b · Controllo delle schede prodotto** — dal 9/12/2026 (Nicola: «analizzare ogni singolo prodotto, ogni cosa
+  che c'è dentro la scheda, e controllare che tutto combaci»). Ogni mattina alle 7:20 legge in sola lettura prodotti,
+  categorie, negozi e varianti, apre ogni foto con una richiesta HEAD (stato, tipo, peso e impronta del file) e
+  controlla ogni scheda: nome, prezzo (anche quello scritto nel nome), prezzo barrato, descrizione, foto rotte, doppie
+  o uguali in due schede (dall'impronta, anche con nomi diversi), testo alternativo, categoria (anche quando un
+  prodotto simile sta in una più precisa), scorte, varianti, «usato». Per gli alimenti: allergeni, ingredienti, peso,
+  marca, conservazione, e se combaciano fra loro (un allergene negli ingredienti che gli allergeni non dicono,
+  «nessun allergene» col sesamo, «vegano» col latte, il peso del nome diverso dal campo peso). Tre livelli: da
+  sistemare subito, da sistemare, da migliorare. Scrive solo quando qualcosa cambia, più un riepilogo il lunedì se
+  restano problemi; di notte (`SILENZIO` «22-7») sta zitto. Se il messaggio è troppo lungo toglie prima i minori, poi
+  raggruppa per tipo di problema: un grave non sparisce mai. Il numero: la famiglia 2x è piena, è il gemello del 21.
+  **Non guarda dentro le foto** (se l'etichetta dice un'altra marca o un altro peso): servirebbe un'IA che vede le
+  immagini, e la routine di «Chiedi all'AD» oggi non le apre. È una scelta aperta di Nicola.
 - **22 · Sito che risponde** — ogni 5 minuti, la pagina iniziale e `/api/health/ready`. Stati: su ·
   degradato (lavori automatici del sito fermi) · giù (due controlli falliti di fila). Avvisa al cambio.
 - **98 · Salute di n8n** — chiamato dal 17 alle 8:10: flussi accesi, ultimo giro buono, falliti in
@@ -470,6 +483,7 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
 
 ```bash
 N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs --manda   # la chiave del database la prende dal 17
+N8N_API_KEY=… node flussi/21b-controllo-schede/costruisci.mjs --manda  # la chiave del database la prende dal 17
 N8N_API_KEY=… node flussi/22-sito-risponde/costruisci.mjs --manda
 N8N_API_KEY=… node flussi/24-radar-web/costruisci.mjs --manda               # trova «Chiedi all'AD» per nome
 N8N_API_KEY=… node flussi/25-numeri-mattino-sera/costruisci.mjs --manda
