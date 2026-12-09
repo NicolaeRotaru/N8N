@@ -179,9 +179,15 @@ test('collaudo 25/11: una sentinella con la tabella cieca non è «rientrata» e
 });
 
 test('collaudo 25/11: «Dopodomani» e la fascia che finisce a mezzanotte', async () => {
-  const r = await esegui(base({ 'Leggi gli ordini': risposta([
-    { seller_id: 's', created_at: fa(40), delivery_slot: 'Dopodomani · 21:00–23:00', delivery_status: 'NEW', payment_status: 'PENDING' },
-    { seller_id: 's', created_at: fa(0.2), delivery_slot: 'Stasera · 22:00–00:00', delivery_status: 'NEW', payment_status: 'PENDING' },
-  ]) }));
-  assert.equal(r.numeri.ordini_in_ritardo, 0);
+  // L'ora è ferma, non quella vera. Con «creato 12 minuti fa» la prova cadeva ogni notte fra le 00:00 e le 00:12 di Roma
+  // (9/12/2026, ore 00:07): l'ordine era della sera prima e la sua fascia era finita davvero. Il codice contava giusto.
+  const ordini = risposta([
+    // Creato il 24/11: «Dopodomani» è il 26/11, fino alle 23:00. Letto come «Domani» scadrebbe il 25/11 alle 23:00.
+    { seller_id: 's', created_at: '2026-11-24T09:00:00Z', delivery_slot: 'Dopodomani · 21:00–23:00', delivery_status: 'NEW', payment_status: 'PENDING' },
+    // Creato alle 21:40 del 25/11: la fascia finisce alla mezzanotte fra il 25 e il 26, non all'inizio del 25.
+    { seller_id: 's', created_at: '2026-11-25T20:40:00Z', delivery_slot: 'Stasera · 22:00–00:00', delivery_status: 'NEW', payment_status: 'PENDING' },
+  ]);
+  const inRitardoAlle = async (adesso) => (await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': ordini }), adesso }))[0].json.numeri.ordini_in_ritardo;
+  assert.equal(await inRitardoAlle('2026-11-25T22:50:00Z'), 0, '23:50 del 25/11 a Roma: tutti e due in tempo');
+  assert.equal(await inRitardoAlle('2026-11-25T23:07:00Z'), 1, '00:07 del 26/11 a Roma: la fascia di mezzanotte è finita da 7 minuti, «Dopodomani» no');
 });
