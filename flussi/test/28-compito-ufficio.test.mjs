@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
-import { costruisci, controlla, scegliChiedi, CHIEDI_ID } from '../28-compito-ufficio/costruisci.mjs';
+import { costruisci, controlla, scegliChiedi, CHIEDI_ID, PANNELLO_URL } from '../28-compito-ufficio/costruisci.mjs';
 
 const leggi = (n) => readFileSync(new URL(`../28-compito-ufficio/codice/${n}`, import.meta.url), 'utf8');
 const CONTROLLA = leggi('controlla-compito.js');
@@ -110,4 +110,15 @@ test("il 28 se ne accorge se il nodo «Chiedi all'AD» non sa quale flusso chiam
     const rotto = costruisci({ segreto: 's', errorWorkflow: 'id99', chiedi: storto });
     assert.ok(controlla(rotto).some((p) => /quale flusso/.test(p)), JSON.stringify(storto));
   }
+});
+
+test('il flusso costruito fissa l\'indirizzo del Pannello: la risposta col segreto non va a un indirizzo scelto da chi manda il compito', async () => {
+  assert.match(PANNELLO_URL, /^https:\/\/[a-z0-9.-]+$/);
+  const w = costruisci({});
+  const cfg = w.nodes.find((n) => n.name === 'Config');
+  const voce = cfg.parameters.assignments.assignments.find((a) => a.name === 'PANNELLO_URL');
+  assert.equal(voce.value, PANNELLO_URL);
+  // Con quel Config, un ritorno verso un altro indirizzo viene rifiutato.
+  assert.equal((await controlla_(corpo({ ritorno: 'https://altro.esempio/api/ufficio/compito/esito' }), voce.value)).valido, false);
+  assert.equal((await controlla_(corpo({ ritorno: `${PANNELLO_URL}/api/ufficio/compito/esito` }), voce.value)).valido, true);
 });
