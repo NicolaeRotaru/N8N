@@ -122,3 +122,52 @@ test('il flusso costruito fissa l\'indirizzo del Pannello: la risposta col segre
   assert.equal((await controlla_(corpo({ ritorno: 'https://altro.esempio/api/ufficio/compito/esito' }), voce.value)).valido, false);
   assert.equal((await controlla_(corpo({ ritorno: `${PANNELLO_URL}/api/ufficio/compito/esito` }), voce.value)).valido, true);
 });
+
+test('il compito porta le regole nate dalla corsa del 9/12 e non dice più che i file non restano', async () => {
+  const c = (await controlla_(corpo())).job.compito;
+  assert.doesNotMatch(c, /non restano/, 'la frase che vietava di salvare non deve tornare');
+  assert.match(c, /in una PR/);
+  assert.match(c, /mai main, mai unire/);
+  assert.match(c, /sotto i 12\.000 caratteri/);
+  assert.match(c, /mai il nome, la mail o il telefono di Nicola/);
+  assert.match(c, /Gli esempi sono fatti/);
+  assert.match(c, /non è Google/);
+  assert.match(c, /AZIONI-IN-ATTESA\.md se c'è già/);
+  assert.match(c, /Trova il bug$/, "l'ordine di Nicola resta l'ultima cosa");
+});
+
+test('col compito più lungo ammesso, istruzioni e conversazione restano sotto il limite della routine', async () => {
+  const lungo = '[ufficio] ' + 'è'.repeat(23990); // circa 48.000 byte, il massimo che si accetta
+  const conv = 'à'.repeat(30000);
+  const c = await controlla_(corpo({ compito: lungo, conversazione: conv }));
+  assert.equal(c.valido, true);
+  const byte = Buffer.byteLength(JSON.stringify({ compito: c.job.compito, dati: c.job.dati }), 'utf8');
+  assert.ok(byte <= 62000, `${byte} byte: con l'involucro del 90b supererebbe i 65.024`);
+});
+
+test('se il Pannello non risponde, la risposta non si perde: 5 tentativi, poi due minuti, poi altri 5', () => {
+  const w = costruisci({ segreto: 'cred1' });
+  const primo = w.nodes.find((n) => n.name === 'Rimanda al Pannello');
+  assert.equal(primo.maxTries, 5);
+  assert.equal(primo.onError, 'continueErrorOutput');
+  assert.deepEqual(w.connections['Rimanda al Pannello'].main[0], [], 'dopo una consegna riuscita non parte niente');
+  assert.equal(w.connections['Rimanda al Pannello'].main[1][0].node, 'Aspetta 2 minuti');
+  const attesa = w.nodes.find((n) => n.name === 'Aspetta 2 minuti');
+  assert.equal(attesa.parameters.amount, 2);
+  assert.equal(attesa.parameters.unit, 'minutes');
+  const secondo = w.nodes.find((n) => n.name === 'Rimanda al Pannello, di nuovo');
+  assert.equal(w.connections['Aspetta 2 minuti'].main[0][0].node, secondo.name);
+  assert.equal(secondo.maxTries, 5);
+  assert.equal(secondo.onError, undefined, 'se fallisce anche il secondo giro, il flusso va in errore e il 99 avvisa');
+  assert.match(secondo.parameters.jsonBody, /Componi l\\'esito'\)\.first\(\)\.json\.corpo/);
+  // I controlli se ne accorgono se il secondo giro va altrove o perde il segreto.
+  const altrove = costruisci({ segreto: 'cred1' });
+  altrove.nodes.find((n) => n.name === 'Rimanda al Pannello, di nuovo').parameters.url = 'https://esempio.it/x';
+  assert.ok(controlla(altrove).some((p) => /secondo giro non torna/.test(p)));
+  const senza = costruisci({ segreto: 'cred1' });
+  senza.nodes.find((n) => n.name === 'Rimanda al Pannello, di nuovo').credentials = { httpHeaderAuth: { id: 'altra' } };
+  assert.ok(controlla(senza).some((p) => /secondo giro non porta lo stesso segreto/.test(p)));
+  const scollegato = costruisci({ segreto: 'cred1' });
+  scollegato.nodes.find((n) => n.name === 'Rimanda al Pannello').onError = undefined;
+  assert.ok(controlla(scollegato).some((p) => /il secondo giro non parte/.test(p)));
+});
