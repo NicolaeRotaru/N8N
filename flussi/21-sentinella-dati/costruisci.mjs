@@ -46,6 +46,9 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
     { id: randomUUID(), name: 'Avvia a mano', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: pos(0, 1), parameters: {} },
     nodoConfig([
       ['MODALITA', vero ? 'vero' : 'prova'],
+      // Di notte (ora di Piacenza) non scrive: gli avvisi della notte arrivano insieme al primo giro dopo.
+      // Proposta del 9/12/2026, da confermare con Nicola nella card #334.
+      ['SILENZIO', '22-7'],
       ['SUPABASE_URL', 'https://clmpyfvpvfjgeviworth.supabase.co'],
       ['TELEGRAM_CHAT_ID', chatId || 'DA_IMPOSTARE'],
       // Negozi in attesa concordata con Nicola (non sono churn): «id:AAAA-MM-GG», separati da virgola.

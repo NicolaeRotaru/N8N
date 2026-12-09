@@ -289,3 +289,97 @@ test('9/12: la lettura degli ordini chiede i passi (conferma, pronto, ritiro) e 
   for (const c of ['accepted_at', 'ready_at', 'picked_up_at']) assert.match(ordini, new RegExp(`[=,]${c}[,&]`), c);
   assert.doesNotMatch(ordini, /delivery_(full_name|phone|address|notes)/);
 });
+
+// ── 9/12/2026 · i difetti trovati dal collaudo, ognuno con la sua prova ─────────────────────────
+test('collaudo 9/12: di notte non scrive; al primo giro dopo il silenzio manda un messaggio solo con tutto', async () => {
+  const statico = {};
+  const cfg = config({ SILENZIO: '22-7' });
+  const giro = async (ordini, adesso) => (await eseguiCodice(CODICE, { nodi: { ...base({ 'Leggi gli ordini': risposta(ordini) }), Config: cfg }, statico, adesso }))[0].json;
+  await giro([], '2026-12-09T16:00:00Z'); // le 17:00: base vuota, detta
+  // Due ordini arrivati alle 22:00 e alle 22:30 per domani, mai confermati.
+  const a = { id: 'notte001-0000-4000-8000-000000000001', seller_id: 's', created_at: '2026-12-09T21:00:00Z', delivery_slot: 'Domani · 11:00–13:00', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' };
+  const b = { ...a, id: 'notte002-0000-4000-8000-000000000002', created_at: '2026-12-09T21:30:00Z' };
+  const mezzanotte = await giro([a], '2026-12-09T23:15:00Z'); // 00:15 a Piacenza
+  assert.equal(mezzanotte.numeri.ordini_fermi, 1, 'lo vede');
+  assert.equal(mezzanotte.in_silenzio, true);
+  assert.equal(mezzanotte.manda, false, 'ma di notte non scrive');
+  assert.equal((await giro([a, b], '2026-12-10T01:00:00Z')).manda, false, "anche col secondo ordine: niente all'una");
+  const mattino = await giro([a, b], '2026-12-10T06:05:00Z'); // 07:05 a Piacenza
+  assert.equal(mattino.in_silenzio, false);
+  assert.equal(mattino.manda, true, 'alle 7 arriva tutto insieme');
+  assert.match(mattino.messaggio, /2 ordini fermi/);
+  assert.equal((await giro([a, b], '2026-12-10T06:20:00Z')).manda, false, 'e una volta sola');
+});
+
+test('collaudo 9/12: senza SILENZIO, o con un valore che non si legge, non tace mai', async () => {
+  const a = { id: 'giorno01-0000-4000-8000-000000000001', seller_id: 's', created_at: '2026-12-09T20:00:00Z', delivery_slot: 'Domani · 11:00–13:00', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' };
+  for (const SILENZIO of ['', 'di notte', '7-7', '25-6']) {
+    const [{ json: r }] = await eseguiCodice(CODICE, { nodi: { ...base({ 'Leggi gli ordini': risposta([a]) }), Config: config({ SILENZIO }) }, adesso: '2026-12-09T23:15:00Z' });
+    assert.equal(r.in_silenzio, false, `«${SILENZIO}»`);
+    assert.equal(r.manda, true);
+  }
+});
+
+test('collaudo 9/12: da pronto ad affidato al fattorino non risuona, e non dice «affidato da 7 ore»', async () => {
+  const statico = {};
+  const adesso = '2026-12-09T17:00:00Z';
+  const pronto = { id: 'rider001-0000-4000-8000-000000000001', seller_id: 's', created_at: '2026-12-09T09:00:00Z', ready_at: '2026-12-09T10:00:00Z', delivery_slot: 'Oggi · 14:00–15:00', delivery_status: 'READY', payment_status: 'PENDING', payment_method: 'cod' };
+  const giro = async (o) => (await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta([o]) }), statico, adesso }))[0].json;
+  assert.equal((await giro(pronto)).manda, true);
+  const affidato = await giro({ ...pronto, delivery_status: 'ASSIGNED' });
+  assert.equal(affidato.numeri.ordini_fermi, 1);
+  assert.equal(affidato.manda, false, 'stesso ordine, stesso avviso');
+  assert.match(affidato.messaggio, /affidato al fattorino, ultimo passo con l'ora 7 ore fa/);
+  assert.doesNotMatch(affidato.messaggio, /affidato al fattorino da/);
+});
+
+test('collaudo 9/12: date vuote non sono «1970», e una data nel futuro non nasconde un ordine fermo', async () => {
+  const adesso = '2026-12-09T17:00:00Z';
+  const senzaDate = { id: 'nulle001-0000-4000-8000-000000000001', seller_id: 's', created_at: null, delivery_slot: 'quando passi', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' };
+  const sfasato = { id: 'futuro01-0000-4000-8000-000000000002', seller_id: 's', created_at: '2026-12-09T20:00:00Z', accepted_at: '2026-12-09T12:00:00Z', delivery_slot: 'Oggi · 14:00–15:00', delivery_status: 'ACCEPTED', payment_status: 'PENDING', payment_method: 'cod' };
+  const [{ json: r }] = await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta([senzaDate, sfasato]) }), adesso });
+  assert.doesNotMatch(r.messaggio, /20\d{3} giorni/);
+  assert.deepEqual([...r.messaggio.matchAll(/#(\w{8}) ·/g)].map((m) => m[1]), ['futuro01']);
+});
+
+test('collaudo 9/12: un ordine con carta mai pagato non è fermo; uno con carta pagato sì', async () => {
+  const adesso = '2026-12-09T17:00:00Z';
+  const base0 = { seller_id: 's', created_at: '2026-12-09T10:00:00Z', delivery_slot: 'Oggi · 18:00–19:30', delivery_status: 'NEW' };
+  const [{ json: r }] = await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta([
+    { ...base0, id: 'cartano1-0000-4000-8000-000000000001', payment_method: 'card', payment_status: 'PENDING' },
+    { ...base0, id: 'cartasi1-0000-4000-8000-000000000002', payment_method: 'card', payment_status: 'PAID' },
+    { ...base0, id: 'contant1-0000-4000-8000-000000000003', payment_method: 'cod', payment_status: 'PENDING' },
+  ]) }), adesso });
+  assert.deepEqual([...r.messaggio.matchAll(/#(\w{8}) ·/g)].map((m) => m[1]), ['cartasi1', 'contant1']);
+});
+
+test('collaudo 9/12: un nome di negozio lunghissimo con «&» non spezza il messaggio a metà di un carattere', async () => {
+  const nome = `${'X'.repeat(875)}&`;
+  const negozi = risposta([{ id: 's', role: 'seller', approval_status: 'approved', approved_at: '2026-12-05T00:00:00Z', store_name: nome }]);
+  const ordini = Array.from({ length: 7 }, (_, i) => ({ id: `lungo00${i}-0000-4000-8000-00000000000${i}`, seller_id: 's', created_at: '2026-12-09T10:00:00Z', delivery_slot: 'Oggi · 18:00–19:30', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' }));
+  const [{ json: r }] = await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta(ordini), 'Leggi i negozi': negozi }), adesso: '2026-12-09T17:00:00Z' });
+  assert.ok(r.messaggio.length <= 3900);
+  assert.doesNotMatch(r.messaggio, /&[#\w]*$|<[^>]*$/, 'niente entità o tag lasciati a metà in fondo');
+  assert.match(r.messaggio, /X{39}…/, 'il nome è accorciato a 40 caratteri');
+  assert.match(r.messaggio, /e altri 2/);
+});
+
+test('il flusso 21 nasce col silenzio di notte proposto: dalle 22 alle 7', () => {
+  const w = costruisci({ telegram: { id: 't', name: 'T' }, chatId: '1', marketplace: 'm', errorWorkflow: 'e' });
+  assert.equal(w.nodes.find((n) => n.name === 'Config').parameters.assignments.assignments.find((a) => a.name === 'SILENZIO').value, '22-7');
+});
+
+test('collaudo 9/12: il taglio dei 3900 caratteri non lascia mai un «&amp;» a metà', async () => {
+  // Cinque negozi fermi con nomi lunghi e «&»: il messaggio supera i 3900 caratteri e va tagliato.
+  // Il primo nome da solo supera il taglio: cambiando di una lettera quello che gli sta davanti, il taglio cade
+  // in ognuno dei cinque caratteri di «&amp;» (la prima versione di questa prova cadeva sempre nello stesso).
+  let tagliati = 0;
+  for (let lungo = 0; lungo < 10; lungo++) {
+    const negozi = risposta(Array.from({ length: 5 }, (_, i) => ({ id: `n${i}`, role: 'seller', approval_status: 'approved', approved_at: '2026-06-01T00:00:00Z', store_name: `${'a'.repeat(lungo)}${'&'.repeat(800)}` })));
+    const [{ json: r }] = await eseguiCodice(CODICE, { nodi: base({ 'Leggi i negozi': negozi }), adesso: '2026-12-09T17:00:00Z' });
+    assert.ok(r.messaggio.length <= 3900);
+    if (r.messaggio.length > 3890) tagliati++;
+    assert.doesNotMatch(r.messaggio, /&[#\w]*$/, `lunghezza ${lungo}`);
+  }
+  assert.ok(tagliati > 0, 'la prova deve arrivare davvero al taglio');
+});

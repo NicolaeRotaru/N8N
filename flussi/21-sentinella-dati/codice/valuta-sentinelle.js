@@ -32,6 +32,17 @@ const CALO_SOGLIA = numero(cfg.CALO_SOGLIA, 0.7);
 const CALO_MEDIA_MINIMA = numero(cfg.CALO_MEDIA_MINIMA, 3);
 const SCALINI_FERMO = String(cfg.GIORNI_MARKETPLACE_FERMO || '3,7,14,30').split(',').map((x) => numero(x, NaN)).filter(Number.isFinite).sort((a, b) => a - b);
 const VERO = String(cfg.MODALITA || '').trim().toLowerCase() === 'vero';
+// SILENZIO «22-7»: di notte, ora di Piacenza, non scrive e non ricorda. Il primo giro dopo il silenzio
+// confronta con l'ultimo stato detto e manda un messaggio solo con tutto quello che è cambiato. Vuoto = mai
+// silenzio. Collaudo del 9/12: senza, ogni ordine arrivato dopo le 22 suonava rosso fra mezzanotte e le 8.
+const SILENZIO = (() => {
+  const m = String(cfg.SILENZIO || '').match(/^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/);
+  if (!m) return false;
+  const [da, a] = [Number(m[1]), Number(m[2])];
+  if (da > 23 || a > 23 || da === a) return false;
+  const ora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(new Date(ADESSO)));
+  return da < a ? ora >= da && ora < a : ora >= da || ora < a;
+})();
 
 const quando = (iso) => { const t = new Date(iso).getTime(); return Number.isFinite(t) ? t : NaN; };
 const entro = (iso, ms) => { const t = quando(iso); return Number.isFinite(t) && ADESSO - t <= ms; };
@@ -133,19 +144,32 @@ const apertiConSlot = ordini.filter(aperto).map((o) => ({ o, scade: scadenzaSlot
 const FASI = { NEW: 'da confermare', ACCEPTED: 'confermato, da preparare', READY: 'pronto, da ritirare',
   ASSIGNED: 'affidato al fattorino', PICKED_UP: 'ritirato dal fattorino', OUT_FOR_DELIVERY: 'in consegna' };
 const statoDi = (o) => String(o.delivery_status || '').toUpperCase();
+// Le date vuote non sono «1970» (new Date(null) vale 0) e quelle nel futuro (un orologio sfasato) non
+// nascondono un ordine fermo: si scartano tutte e due. Collaudo del 9/12.
 const ultimoPasso = (o) => {
-  const t = [o.created_at, o.accepted_at, o.ready_at, o.picked_up_at].map(quando).filter(Number.isFinite);
+  const t = [o.created_at, o.accepted_at, o.ready_at, o.picked_up_at].filter((v) => v)
+    .map(quando).filter((x) => Number.isFinite(x) && x <= ADESSO + 10 * 60000);
   return t.length ? Math.max(...t) : NaN;
 };
+// Un ordine con carta non ancora pagato il negozio non lo lavora: non è fermo, è un pagamento mai finito.
+const cartaNonPagata = (o) => Boolean(o.payment_method) && String(o.payment_method).toLowerCase() !== 'cod'
+  && String(o.payment_status || '').toUpperCase() !== 'PAID';
+// Affidato al fattorino e in consegna non hanno un'ora loro nel database: l'ultimo passo con l'ora è prima.
+const SENZA_ORA = new Set(['ASSIGNED', 'OUT_FOR_DELIVERY']);
 const nomeNegozio = new Map(L.negozi.righe.map((p) => [String(p.id), p.store_name]));
 const fermi = apertiConSlot
+  .filter((x) => !cartaNonPagata(x.o))
   .map((x) => ({ ...x, passo: ultimoPasso(x.o) }))
   .filter((x) => Number.isFinite(x.passo) && ADESSO - x.passo > ORE_ORDINE_FERMO * ORA)
   .filter((x) => statoDi(x.o) === 'NEW' || !Number.isFinite(x.scade) || x.scade < ADESSO)
   .sort((a, b) => a.passo - b.passo);
 const durata = (ms) => (ms < 48 * ORA ? `${Math.floor(ms / ORA)} ore` : `${Math.floor(ms / GIORNO)} giorni`);
-const rigaFermo = (x) => `#${String(x.o.id || '?').slice(0, 8)} · ${nomeNegozio.get(String(x.o.seller_id)) || 'negozio'} · `
-  + `${FASI[statoDi(x.o)] || x.o.delivery_status || 'stato sconosciuto'} da ${durata(ADESSO - x.passo)}`;
+const corto = (t, max) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+const rigaFermo = (x) => {
+  const fase = FASI[statoDi(x.o)] || x.o.delivery_status || 'stato sconosciuto';
+  const quanto = SENZA_ORA.has(statoDi(x.o)) ? `, ultimo passo con l'ora ${durata(ADESSO - x.passo)} fa` : ` da ${durata(ADESSO - x.passo)}`;
+  return `#${String(x.o.id || '?').slice(0, 8)} · ${corto(String(nomeNegozio.get(String(x.o.seller_id)) || 'negozio'), 40)} · ${fase}${quanto}`;
+};
 
 const negozi = L.negozi.righe.filter((p) => p.role === 'seller' && p.approval_status === 'approved');
 const venditoriRecenti = new Set(ordini.filter((o) => entro(o.created_at, GIORNI_NEGOZIO_FERMO * GIORNO)).map((o) => o.seller_id));
@@ -182,10 +206,12 @@ if (n.pagati_senza_payout > 0) suona('payout-fermo', '🔴', n.pagati_senza_payo
 if (n.ordini_in_ritardo > 0) suona('consegne-in-ritardo', '🟡', n.ordini_in_ritardo, `${n.ordini_in_ritardo} ordini oltre lo slot promesso e non ancora consegnati`, 'Chiama il negozio o il fattorino, e avvisa il cliente.');
 // La firma è l'elenco degli ordini col loro stato: suona quando un ordine nuovo si ferma, anche se il
 // numero resta uguale perché un altro nel frattempo è ripartito.
-if (n.ordini_fermi > 0) suona('ordini-fermi', '🔴', fermi.map((x) => `${x.o.id}@${statoDi(x.o)}`).join('|'),
+// Lo stato non entra nella firma: «affidato al fattorino» non ha un'ora sua, e il passaggio da pronto ad
+// affidato farebbe risuonare lo stesso ordine (collaudo del 9/12). Un ordine che riparte esce dall'elenco.
+if (n.ordini_fermi > 0) suona('ordini-fermi', '🔴', fermi.map((x) => String(x.o.id)).join('|'),
   `${n.ordini_fermi} ${n.ordini_fermi === 1 ? 'ordine fermo' : 'ordini fermi'} da più di ${ORE_ORDINE_FERMO} ore:\n`
   + fermi.slice(0, 5).map((x) => `   · ${rigaFermo(x)}`).join('\n') + (fermi.length > 5 ? `\n   · e altri ${fermi.length - 5}` : ''),
-  "Chiama il negozio: chiedi se l'ordine è partito, poi fai aggiornare lo stato sul sito o avvisa il cliente.");
+  "Chiama il negozio, o il fattorino se l'ordine gli è già stato affidato: chiedi se è partito, poi fai aggiornare lo stato sul sito o avvisa il cliente.");
 if (n.carrelli_da_recuperare > 0) suona('carrelli', '🟡', n.carrelli_da_recuperare, `${n.carrelli_da_recuperare} carrelli abbandonati da più di ${ORE_CARRELLO} ore senza email di recupero`, "Preparare l'email di recupero: mandarla tocca clienti veri, la firma è di Nicola.");
 if (n.recensioni_basse_nuove > 0) suona('recensione-bassa', '🟡', `${n.recensioni_basse_nuove}@${basse.map((r) => r.created_at).sort().pop()}`, `${n.recensioni_basse_nuove} recensioni nuove con 1 o 2 stelle`, 'Preparare una risposta e richiamare il cliente.');
 if (negoziFermi && negoziFermi.length) suona('negozio-fermo', '🟡', negoziFermi.join('|'), `Negozi approvati senza ordini da ${GIORNI_NEGOZIO_FERMO} giorni: ${negoziFermi.slice(0, 5).join(', ')}${negoziFermi.length > 5 ? ` e altri ${negoziFermi.length - 5}` : ''}`, 'Una telefonata di controllo prima che mollino.');
@@ -234,15 +260,20 @@ if (gap.length && !cieco) righe.push('', '<i>Non misurato:</i>', ...gap.map((g) 
 
 // Memoria: si aggiorna in prova e in vero, così il passaggio a «vero» riparte da uno stato vero.
 // Un giro cieco non cancella le sentinelle che erano accese: il confronto resta onesto.
-memoria.ultima_firma = firma;
-memoria.modalita = VERO ? 'vero' : 'prova';
-if (!cieco) memoria.ultime_accese = [...accese.map((s) => s.id), ...sospese];
-const ultimaBassa = basse.map((r) => r.created_at).sort().pop();
-if (recOk) memoria.ultima_recensione_bassa_vista = ultimaBassa && (!vista || quando(ultimaBassa) > quando(vista)) ? ultimaBassa : (vista || new Date(ADESSO).toISOString());
+// Nel silenzio di notte non si tocca: il giro del mattino confronta con l'ultimo stato detto.
+if (!SILENZIO) {
+  memoria.ultima_firma = firma;
+  memoria.modalita = VERO ? 'vero' : 'prova';
+  if (!cieco) memoria.ultime_accese = [...accese.map((s) => s.id), ...sospese];
+  const ultimaBassa = basse.map((r) => r.created_at).sort().pop();
+  if (recOk) memoria.ultima_recensione_bassa_vista = ultimaBassa && (!vista || quando(ultimaBassa) > quando(vista)) ? ultimaBassa : (vista || new Date(ADESSO).toISOString());
+}
 memoria.ultimo_giro = new Date(ADESSO).toISOString();
 
 return [{ json: {
   quando: new Date(ADESSO).toISOString(), modalita: VERO ? 'vero' : 'prova',
   numeri: n, negozi_fermi: negoziFermi, sentinelle: accese, nuove, rientrate, gap, cieco,
-  cambiato, manda: cambiato && VERO, messaggio: righe.join('\n').slice(0, 3900),
+  cambiato, in_silenzio: SILENZIO, manda: cambiato && VERO && !SILENZIO,
+  // Il taglio non lascia a metà un «&amp;» o un tag: Telegram rifiuterebbe tutto il messaggio (collaudo del 9/12).
+  messaggio: righe.join('\n').slice(0, 3900).replace(/&[#\w]*$/, '').replace(/<[^>]*$/, ''),
 } }];

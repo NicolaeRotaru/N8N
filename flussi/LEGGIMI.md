@@ -439,7 +439,9 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
 - **21 · Sentinella dei dati** — ogni 15 minuti, sola lettura sul database di MyCity: **ordini fermi da
   più di 2 ore** (dal 9/12/2026: nessun passo avanti fra creato, confermato, pronto e ritirato; un ordine da
   confermare è fermo dopo 2 ore anche se la fascia è lontana, uno confermato o pronto solo quando la sua
-  fascia è finita; l'avviso dice quali, di che negozio e da quanto), payout fermi,
+  fascia è finita; l'avviso dice quali, di che negozio e da quanto; un ordine con carta non pagato non
+  conta; di notte, `SILENZIO` = «22-7» ora di Piacenza, non scrive e manda tutto insieme al primo giro
+  dopo le 7), payout fermi,
   ordini oltre lo slot promesso, carrelli da recuperare, recensioni basse nuove, negozi fermi, calo
   ordini, marketplace fermo. Le soglie sono quelle di `ad-mycity/cervello/sentinella-dati.mjs`.
   Avvisa solo quando qualcosa cambia. Ripara due controlli che nel cervello non vedevano niente: i
