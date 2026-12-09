@@ -2,6 +2,7 @@
 //
 // Da dove viene: ad-mycity/cervello/sentinella-dati.mjs, il gruppo «azioni» (A1-A6): payout fermo,
 // calo ordini, marketplace fermo, recensione bassa, negozio fermo, carrelli, consegne in ritardo.
+// Dal 9/12/2026 anche gli ordini fermi da più di 2 ore (vedi «gli ordini fermi» più sotto).
 // Le soglie sono le stesse. Il gruppo «macchina» (worker, battito, radiografia) resta fuori: il server
 // dell'AD è spento per sempre (Nicola, 24/11), quelle sentinelle guarderebbero un morto.
 //
@@ -122,6 +123,30 @@ const nonFallito = (o) => o.payment_status !== 'FAILED';
 const aperto = (o) => nonFallito(o) && !o.delivered_at && !o.canceled_at && !['DELIVERED', 'CANCELED'].includes(o.delivery_status);
 const apertiConSlot = ordini.filter(aperto).map((o) => ({ o, scade: scadenzaSlot(o.delivery_slot, o.created_at) }));
 
+// ---- gli ordini fermi ----------------------------------------------------------------------------
+// 9/12/2026 — Nicola: un avviso su Telegram quando un ordine resta fermo più di due ore. Quel giorno i
+// 5 ordini aperti di Pane Quotidiano erano fermi da 8 a 26 giorni (il più vecchio «pronto» dal 13/11)
+// e nessuno l'aveva segnalato. Fermo = nessun passo avanti (creato, confermato, pronto, ritirato) da
+// più di ORE_ORDINE_FERMO ore. Un ordine da confermare è fermo dopo quelle ore anche se la sua fascia è
+// lontana: il negozio deve rispondere. Uno già confermato o pronto che aspetta la sua fascia non è
+// fermo: lo diventa quando la fascia è finita, o subito se la fascia non si sa leggere.
+const FASI = { NEW: 'da confermare', ACCEPTED: 'confermato, da preparare', READY: 'pronto, da ritirare',
+  ASSIGNED: 'affidato al fattorino', PICKED_UP: 'ritirato dal fattorino', OUT_FOR_DELIVERY: 'in consegna' };
+const statoDi = (o) => String(o.delivery_status || '').toUpperCase();
+const ultimoPasso = (o) => {
+  const t = [o.created_at, o.accepted_at, o.ready_at, o.picked_up_at].map(quando).filter(Number.isFinite);
+  return t.length ? Math.max(...t) : NaN;
+};
+const nomeNegozio = new Map(L.negozi.righe.map((p) => [String(p.id), p.store_name]));
+const fermi = apertiConSlot
+  .map((x) => ({ ...x, passo: ultimoPasso(x.o) }))
+  .filter((x) => Number.isFinite(x.passo) && ADESSO - x.passo > ORE_ORDINE_FERMO * ORA)
+  .filter((x) => statoDi(x.o) === 'NEW' || !Number.isFinite(x.scade) || x.scade < ADESSO)
+  .sort((a, b) => a.passo - b.passo);
+const durata = (ms) => (ms < 48 * ORA ? `${Math.floor(ms / ORA)} ore` : `${Math.floor(ms / GIORNO)} giorni`);
+const rigaFermo = (x) => `#${String(x.o.id || '?').slice(0, 8)} · ${nomeNegozio.get(String(x.o.seller_id)) || 'negozio'} · `
+  + `${FASI[statoDi(x.o)] || x.o.delivery_status || 'stato sconosciuto'} da ${durata(ADESSO - x.passo)}`;
+
 const negozi = L.negozi.righe.filter((p) => p.role === 'seller' && p.approval_status === 'approved');
 const venditoriRecenti = new Set(ordini.filter((o) => entro(o.created_at, GIORNI_NEGOZIO_FERMO * GIORNO)).map((o) => o.seller_id));
 const basse = [...L.recensioni.righe, ...L.recensioni_negozi.righe].filter((r) => numero(r.rating, 5) <= 2 && Number.isFinite(quando(r.created_at)));
@@ -135,7 +160,7 @@ const ultimoOrdine = ordini.map((o) => o.created_at).filter((x) => Number.isFini
 const n = {
   pagati_senza_payout: L.ordini.ok ? ordini.filter((o) => o.payment_status === 'PAID' && o.payment_method !== 'cod' && !o.payout_at && piuVecchio(o.created_at, ORE_PAYOUT * ORA)).length : null,
   ordini_in_ritardo: L.ordini.ok ? apertiConSlot.filter((x) => Number.isFinite(x.scade) && x.scade < ADESSO).length : null,
-  ordini_slot_illeggibile_fermi: L.ordini.ok ? apertiConSlot.filter((x) => !Number.isFinite(x.scade) && piuVecchio(x.o.created_at, ORE_ORDINE_FERMO * ORA)).length : null,
+  ordini_fermi: L.ordini.ok ? fermi.length : null,
   carrelli_da_recuperare: L.carrelli.ok ? L.carrelli.righe.filter((c) => c.recovered !== true && !c.recovery_email_sent_at && piuVecchio(c.last_activity, ORE_CARRELLO * ORA)).length : null,
   recensioni_basse_nuove: recOk ? (vista ? basse.filter((r) => quando(r.created_at) > quando(vista)).length : 0) : null,
   ordini_24h: L.ordini.ok ? ordini.filter((o) => nonFallito(o) && entro(o.created_at, GIORNO)).length : null,
@@ -155,7 +180,12 @@ const accese = [];
 const suona = (id, colore, firma, titolo, cosaFare) => accese.push({ id, colore, firma: `${id}:${firma}`, titolo, cosa_fare: cosaFare });
 if (n.pagati_senza_payout > 0) suona('payout-fermo', '🔴', n.pagati_senza_payout, `${n.pagati_senza_payout} ordini pagati con carta da più di ${ORE_PAYOUT} ore, e il negozio non ha ancora ricevuto i soldi`, 'Controlla i payout: sono soldi del negozio fermi da noi. Il pagamento lo firma Nicola.');
 if (n.ordini_in_ritardo > 0) suona('consegne-in-ritardo', '🟡', n.ordini_in_ritardo, `${n.ordini_in_ritardo} ordini oltre lo slot promesso e non ancora consegnati`, 'Chiama il negozio o il fattorino, e avvisa il cliente.');
-if (n.ordini_slot_illeggibile_fermi > 0) suona('ordini-fermi', '🟡', n.ordini_slot_illeggibile_fermi, `${n.ordini_slot_illeggibile_fermi} ordini aperti da più di ${ORE_ORDINE_FERMO} ore con uno slot che non so leggere`, 'Guarda a mano quando era promessa la consegna.');
+// La firma è l'elenco degli ordini col loro stato: suona quando un ordine nuovo si ferma, anche se il
+// numero resta uguale perché un altro nel frattempo è ripartito.
+if (n.ordini_fermi > 0) suona('ordini-fermi', '🔴', fermi.map((x) => `${x.o.id}@${statoDi(x.o)}`).join('|'),
+  `${n.ordini_fermi} ${n.ordini_fermi === 1 ? 'ordine fermo' : 'ordini fermi'} da più di ${ORE_ORDINE_FERMO} ore:\n`
+  + fermi.slice(0, 5).map((x) => `   · ${rigaFermo(x)}`).join('\n') + (fermi.length > 5 ? `\n   · e altri ${fermi.length - 5}` : ''),
+  "Chiama il negozio: chiedi se l'ordine è partito, poi fai aggiornare lo stato sul sito o avvisa il cliente.");
 if (n.carrelli_da_recuperare > 0) suona('carrelli', '🟡', n.carrelli_da_recuperare, `${n.carrelli_da_recuperare} carrelli abbandonati da più di ${ORE_CARRELLO} ore senza email di recupero`, "Preparare l'email di recupero: mandarla tocca clienti veri, la firma è di Nicola.");
 if (n.recensioni_basse_nuove > 0) suona('recensione-bassa', '🟡', `${n.recensioni_basse_nuove}@${basse.map((r) => r.created_at).sort().pop()}`, `${n.recensioni_basse_nuove} recensioni nuove con 1 o 2 stelle`, 'Preparare una risposta e richiamare il cliente.');
 if (negoziFermi && negoziFermi.length) suona('negozio-fermo', '🟡', negoziFermi.join('|'), `Negozi approvati senza ordini da ${GIORNI_NEGOZIO_FERMO} giorni: ${negoziFermi.slice(0, 5).join(', ')}${negoziFermi.length > 5 ? ` e altri ${negoziFermi.length - 5}` : ''}`, 'Una telefonata di controllo prima che mollino.');

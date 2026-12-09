@@ -191,3 +191,101 @@ test('collaudo 25/11: «Dopodomani» e la fascia che finisce a mezzanotte', asyn
   assert.equal(await inRitardoAlle('2026-11-25T22:50:00Z'), 0, '23:50 del 25/11 a Roma: tutti e due in tempo');
   assert.equal(await inRitardoAlle('2026-11-25T23:07:00Z'), 1, '00:07 del 26/11 a Roma: la fascia di mezzanotte è finita da 7 minuti, «Dopodomani» no');
 });
+
+// ── 9/12/2026 · gli ordini fermi da più di 2 ore ─────────────────────────────────────────────────
+// Nicola: un avviso su Telegram quando un ordine resta fermo più di due ore. Tutto qui gira su copie:
+// nessun database vero, nessun n8n. L'ora è ferma, così la prova non dipende da quando la si lancia.
+const PANE = 'c0b240c0-2a86-4218-9d0f-5154f08ff929';
+// Approvato «da pochi giorni» apposta: con una data vecchia la sentinella del negozio fermo si accenderebbe
+// nel giro senza ordini e rientrerebbe in quello dopo, e quel cambio farebbe partire un avviso che non
+// c'entra con gli ordini fermi (trovato dalla prima esecuzione di questa prova).
+const negoziPane = risposta([{ id: PANE, role: 'seller', approval_status: 'approved', approved_at: '2026-12-05T00:00:00Z', store_name: 'Pane Quotidiano' }]);
+
+test('9/12: la copia degli ordini veri di quel giorno fa suonare tutti e 5 gli ordini fermi', async () => {
+  // Copia degli ordini aperti letti il 9/12/2026 alle 01:45 UTC (sola lettura), senza dati personali.
+  const veri = [
+    { id: '0d5c8c5c-372b-5c70-9e3f-b89108170638', seller_id: PANE, created_at: '2026-11-13T13:56:48Z', accepted_at: '2026-11-13T13:57:32Z', ready_at: '2026-11-13T13:57:41Z', delivery_slot: 'Oggi · 16:30–18:00', delivery_status: 'READY', payment_status: 'PENDING', payment_method: 'cod' },
+    { id: 'c04fc6cc-7bf0-561f-a83b-f5ccefbfb16b', seller_id: PANE, created_at: '2026-11-16T09:55:32Z', delivery_slot: 'Oggi · 11:00–13:00', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' },
+    { id: 'a7a4dab6-115d-52c6-a2a1-8e573e459df0', seller_id: PANE, created_at: '2026-11-21T01:23:51Z', accepted_at: '2026-11-23T01:51:19Z', ready_at: '2026-11-23T01:51:27Z', delivery_slot: 'Oggi · 9:00–11:00', delivery_status: 'READY', payment_status: 'PENDING', payment_method: 'cod' },
+    { id: '210f7d33-6bdf-52d2-8af1-206370a73e3d', seller_id: PANE, created_at: '2026-11-23T19:07:37Z', delivery_slot: 'Domani · 11:00–13:00', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' },
+    { id: '0c967187-160e-5e7c-8780-c03a4b305f3e', seller_id: PANE, created_at: '2026-12-01T16:07:44Z', delivery_slot: 'Oggi · 18:00–19:30', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' },
+    { id: '58094956-4b9b-49b4-9299-7a5c645d7cb3', seller_id: PANE, created_at: '2026-06-24T08:28:40Z', delivery_slot: 'Stasera · 18:00–20:00', delivery_status: 'CANCELED', payment_status: 'PENDING', payment_method: 'cod', canceled_at: '2026-07-03T15:38:22Z' },
+  ];
+  const [{ json: r }] = await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta(veri), 'Leggi i negozi': negoziPane }), adesso: '2026-12-09T01:45:00Z' });
+  assert.equal(r.numeri.ordini_fermi, 5, "l'annullato di giugno non conta");
+  assert.equal(r.manda, true);
+  const s = r.sentinelle.find((x) => x.id === 'ordini-fermi');
+  assert.equal(s.colore, '🔴');
+  // Il più vecchio per primo: pronto dal 13/11, cioè 25 giorni e mezzo prima del 9/12.
+  assert.match(r.messaggio, /5 ordini fermi da più di 2 ore:\n {3}· #0d5c8c5c · Pane Quotidiano · pronto, da ritirare da 25 giorni/);
+  assert.match(r.messaggio, /#0c967187 · Pane Quotidiano · da confermare da 7 giorni/);
+});
+
+test("9/12: un ordine finto vecchio fa partire l'avviso, uno fresco no", async () => {
+  // Le 11:00 a Piacenza del 9/12. Prima un giro senza ordini, per fissare la base come farebbe il flusso.
+  const adesso = '2026-12-09T10:00:00Z';
+  const statico = {};
+  const giro = async (ordini) => (await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta(ordini), 'Leggi i negozi': negoziPane }), statico, adesso }))[0].json;
+  await giro([]);
+
+  // Fresco: arrivato 30 minuti fa, ancora da confermare. Il negozio ha tempo: zitto.
+  const fresco = { id: 'fresco00-0000-4000-8000-000000000001', seller_id: PANE, created_at: '2026-12-09T09:30:00Z', delivery_slot: 'Oggi · 12:00–13:00', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' };
+  const r1 = await giro([fresco]);
+  assert.equal(r1.numeri.ordini_fermi, 0);
+  assert.equal(r1.manda, false, 'un ordine di 30 minuti non deve svegliare nessuno');
+
+  // Finto vecchio: arrivato 3 ore e 10 minuti fa, mai confermato. La sua fascia è stasera, ma il
+  // negozio doveva rispondere: suona, anche se la consegna non è ancora in ritardo.
+  const vecchio = { id: 'vecchio0-0000-4000-8000-000000000002', seller_id: PANE, created_at: '2026-12-09T06:50:00Z', delivery_slot: 'Oggi · 18:00–19:30', delivery_status: 'NEW', payment_status: 'PENDING', payment_method: 'cod' };
+  const r2 = await giro([fresco, vecchio]);
+  assert.equal(r2.numeri.ordini_fermi, 1);
+  assert.equal(r2.numeri.ordini_in_ritardo, 0, 'la fascia è stasera: non è ancora una consegna in ritardo');
+  assert.equal(r2.manda, true);
+  assert.deepEqual(r2.nuove, ['ordini-fermi']);
+  assert.match(r2.messaggio, /1 ordine fermo da più di 2 ore:\n {3}· #vecchio0 · Pane Quotidiano · da confermare da 3 ore/);
+
+  // Stesso stato al giro dopo: non ripete l'avviso ogni 15 minuti.
+  const r3 = await giro([fresco, vecchio]);
+  assert.equal(r3.manda, false);
+});
+
+test('9/12: confermato in attesa della sua fascia non è fermo; pronto con la fascia finita da ore sì', async () => {
+  const adesso = '2026-12-09T10:00:00Z'; // 11:00 a Piacenza
+  const ordini = [
+    // Confermato 5 ore fa, consegna stasera: sta aspettando la sua fascia, non è fermo.
+    { id: 'aspetta0-0000-4000-8000-000000000001', seller_id: PANE, created_at: '2026-12-09T04:50:00Z', accepted_at: '2026-12-09T05:00:00Z', delivery_slot: 'Oggi · 18:00–19:30', delivery_status: 'ACCEPTED', payment_status: 'PENDING' },
+    // Pronto da 4 ore, la fascia è finita alle 9:00 di Piacenza: fermo.
+    { id: 'pronto00-0000-4000-8000-000000000002', seller_id: PANE, created_at: '2026-12-09T05:00:00Z', ready_at: '2026-12-09T06:00:00Z', delivery_slot: 'Oggi · 8:00–9:00', delivery_status: 'READY', payment_status: 'PENDING' },
+    // Fascia finita, ma il fattorino l'ha ritirato un'ora fa: si sta muovendo, non è fermo (è solo in ritardo).
+    { id: 'muove000-0000-4000-8000-000000000003', seller_id: PANE, created_at: '2026-12-09T05:00:00Z', picked_up_at: '2026-12-09T09:00:00Z', delivery_slot: 'Oggi · 8:00–9:00', delivery_status: 'PICKED_UP', payment_status: 'PENDING' },
+    // Fascia che non si sa leggere e fermo da 3 ore: fermo.
+    { id: 'slotboh0-0000-4000-8000-000000000004', seller_id: PANE, created_at: '2026-12-09T06:00:00Z', accepted_at: '2026-12-09T07:00:00Z', delivery_slot: 'quando passi', delivery_status: 'ACCEPTED', payment_status: 'PENDING' },
+    // Consegnato e annullato: mai fermi.
+    { id: 'fatto000-0000-4000-8000-000000000005', seller_id: PANE, created_at: '2026-12-08T05:00:00Z', delivered_at: '2026-12-08T09:00:00Z', delivery_slot: 'Oggi · 8:00–9:00', delivery_status: 'DELIVERED', payment_status: 'PAID' },
+    { id: 'annull00-0000-4000-8000-000000000006', seller_id: PANE, created_at: '2026-12-08T05:00:00Z', canceled_at: '2026-12-08T06:00:00Z', delivery_slot: 'Oggi · 8:00–9:00', delivery_status: 'CANCELED', payment_status: 'PENDING' },
+  ];
+  const [{ json: r }] = await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta(ordini), 'Leggi i negozi': negoziPane }), adesso });
+  const elencati = [...r.messaggio.matchAll(/#(\w{8}) ·/g)].map((m) => m[1]);
+  assert.deepEqual(elencati, ['pronto00', 'slotboh0']);
+  assert.equal(r.numeri.ordini_fermi, 2);
+});
+
+test('9/12: un ordine nuovo che si ferma fa suonare anche se il numero resta uguale', async () => {
+  const adesso = '2026-12-09T10:00:00Z';
+  const statico = {};
+  const giro = async (ordini) => (await eseguiCodice(CODICE, { nodi: base({ 'Leggi gli ordini': risposta(ordini) }), statico, adesso }))[0].json;
+  const a = { id: 'aaaaaaaa-0000-4000-8000-000000000001', seller_id: 's', created_at: '2026-12-09T06:00:00Z', delivery_slot: 'Oggi · 18:00–19:30', delivery_status: 'NEW', payment_status: 'PENDING' };
+  const b = { id: 'bbbbbbbb-0000-4000-8000-000000000002', seller_id: 's', created_at: '2026-12-09T06:30:00Z', delivery_slot: 'Oggi · 18:00–19:30', delivery_status: 'NEW', payment_status: 'PENDING' };
+  assert.equal((await giro([a])).manda, true);
+  // «a» è stato confermato da 10 minuti e aspetta la sua fascia; «b» si è fermato. Sempre 1 ordine fermo.
+  const r = await giro([{ ...a, delivery_status: 'ACCEPTED', accepted_at: '2026-12-09T09:50:00Z' }, b]);
+  assert.equal(r.numeri.ordini_fermi, 1);
+  assert.equal(r.manda, true, 'è un altro ordine: va detto');
+  assert.match(r.messaggio, /#bbbbbbbb/);
+});
+
+test('9/12: la lettura degli ordini chiede i passi (conferma, pronto, ritiro) e nessun dato del cliente', () => {
+  const ordini = LETTURE_21.find(([n]) => n === 'Leggi gli ordini')[1];
+  for (const c of ['accepted_at', 'ready_at', 'picked_up_at']) assert.match(ordini, new RegExp(`[=,]${c}[,&]`), c);
+  assert.doesNotMatch(ordini, /delivery_(full_name|phone|address|notes)/);
+});

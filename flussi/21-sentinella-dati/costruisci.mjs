@@ -25,7 +25,8 @@ const QUI = dirname(fileURLToPath(import.meta.url));
 
 // Solo le colonne che servono: niente nomi, telefoni o indirizzi dei clienti.
 export const LETTURE_21 = [
-  ['Leggi gli ordini', 'orders?select=id,user_id,seller_id,payment_status,payment_method,delivery_status,delivery_slot,created_at,delivered_at,canceled_at,payout_at&order=created_at.desc&limit=10000'],
+  // accepted_at, ready_at, picked_up_at: servono a dire da quanto un ordine non fa un passo (9/12/2026).
+  ['Leggi gli ordini', 'orders?select=id,user_id,seller_id,payment_status,payment_method,delivery_status,delivery_slot,created_at,accepted_at,ready_at,picked_up_at,delivered_at,canceled_at,payout_at&order=created_at.desc&limit=10000'],
   ['Leggi i negozi', 'profiles?select=id,role,approval_status,approved_at,created_at,store_name&role=eq.seller&limit=10000'],
   // abandoned_carts NON ha la colonna id: chiederla rende la lettura un 400 (il guasto del cervello).
   ['Leggi i carrelli', 'abandoned_carts?select=recovered,recovery_email_sent_at,last_activity&limit=10000'],
@@ -75,7 +76,7 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
     parameters: { width: 760, height: 360, content: [
       '## 21 · Sentinella dei dati',
       '',
-      "**Cosa fa.** Ogni 15 minuti legge il database di MyCity (solo lettura) e guarda payout fermi, consegne oltre lo slot, carrelli da recuperare, recensioni basse, negozi fermi, calo ordini, marketplace fermo. Le soglie sono quelle dell'AD (cervello/sentinella-dati.mjs).",
+      "**Cosa fa.** Ogni 15 minuti legge il database di MyCity (solo lettura) e guarda ordini fermi da più di 2 ore, payout fermi, consegne oltre lo slot, carrelli da recuperare, recensioni basse, negozi fermi, calo ordini, marketplace fermo. Le soglie sono quelle dell'AD (cervello/sentinella-dati.mjs).",
       '',
       "**Quando scrive.** Solo se qualcosa è cambiato dal giro prima, e solo con MODALITA = vero. In «prova» calcola e ricorda ma non manda niente.",
       '',
