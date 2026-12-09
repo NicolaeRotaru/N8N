@@ -129,6 +129,9 @@ test('il compito porta le regole nate dalla corsa del 9/12 e non dice più che i
   assert.match(c, /in una PR/);
   assert.match(c, /mai main, mai unire/);
   assert.match(c, /sotto i 12\.000 caratteri/);
+  assert.match(c, /Senza PR metti il lavoro intero, fino a 45\.000/, 'senza PR il lavoro non si taglia a 12.000');
+  assert.match(c, /non segni FATTO nessuna card/, '«ok 41» non approva una card dalla chat');
+  assert.match(c, /Nei file mai nomi, mail, telefoni o indirizzi di clienti/);
   assert.match(c, /mai il nome, la mail o il telefono di Nicola/);
   assert.match(c, /Gli esempi sono fatti/);
   assert.match(c, /non è Google/);
