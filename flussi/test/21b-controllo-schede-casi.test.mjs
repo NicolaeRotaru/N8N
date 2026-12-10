@@ -277,3 +277,21 @@ test('l’indizio dal testo non prende il pane di «per condire pane e verdure»
     attributes: { peso: '200 g' } })] });
   assert.doesNotMatch(prob(r, 'h', 'allergeni-mancano').frase, /glutine/);
 });
+
+test('regole del sito allineate a mycity#433 (134464b): le scuse del sito valgono anche qui', async () => {
+  const r = await giorno({ statico: {}, prodotti: [
+    scheda({ id: 'arance', name: 'Arance tarocco di Sicilia', category_id: AB }),
+    scheda({ id: 'pistola', name: 'Pistola professionale per silicone', category_id: AB }),
+    scheda({ id: 'borsa', name: 'Borsa in pelle tabacco', category_id: AB }),
+    scheda({ id: 'libro', name: 'Libro: l’eroina dei due mondi', category_id: AB }),
+    scheda({ id: 'codice', category_id: AB, description: 'Ricambio originale, Art. 3456789012, compatibile con tutti i modelli della serie.' }),
+    scheda({ id: 'grammo', category_id: AB, price: 0.05, unit: 'g' }),
+    scheda({ id: 'cbd', name: 'Olio CBD 10%', category_id: AB }),
+    scheda({ id: 'sex', name: 'Sex-toy in silicone', category_id: AB }),
+    scheda({ id: 'minori', category_id: AB, description: 'Prodotto vietato ai minori di 18 anni, consegna con verifica dell’età.' }),
+  ] });
+  for (const id of ['arance', 'pistola', 'borsa', 'libro']) assert.equal(prob(r, id, 'vietato'), undefined, id);
+  assert.equal(prob(r, 'codice', 'contatti'), undefined, 'un codice articolo non è un telefono');
+  assert.equal(prob(r, 'grammo', 'prezzo-impossibile'), undefined, 'al grammo 5 centesimi è normale');
+  for (const id of ['cbd', 'sex', 'minori']) assert.equal(prob(r, id, 'vietato').gravita, 'grave', id);
+});
