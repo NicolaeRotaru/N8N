@@ -22,7 +22,7 @@ const esito = async (r, statico = {}) => (await eseguiCodice(ESITO_JS, { nodi: {
 const giro = (w, r, statico, Config = voci(w)) => percorri(w, { da: 'Config', uscite: { Config: [{ json: Config }] }, rispondi: () => r, statico });
 const BUONA = risposta(200, { ok: true, prova: true, scelti: [{ senior: 'operations', chiave: 's:ordini-fermi:ab12', colore: 'rosso', motivo: 'ordini fermi' }],
   scartati: [{ chiave: 's:payout-fermo:cd34', senior: 'finanza', motivo: 'fuori dal gruppo di prova' }, { chiave: 't:t-aaaaaa', motivo: 'fuori dal gruppo di prova' }, { chiave: 't:t-bbbbbb', motivo: 'tetto del giorno' }],
-  conti: { oggi: 1, rossi_oggi: 0, ultima_ora: 0 }, avvisi: [] });
+  conti: { ultime_24_ore: 1, rossi_24_ore: 0, ultima_ora: 0 }, avvisi: [] });
 
 test('il flusso: orologio ai minuti 7, 22, 37 e 52 di Roma, avvio a mano, nasce spento e in prova', () => {
   const w = costruisci(finti);

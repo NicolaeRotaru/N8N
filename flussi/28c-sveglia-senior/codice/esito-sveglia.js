@@ -2,7 +2,7 @@
 //
 // Il Pannello (ad-mycity, pannello/src/app/api/ufficio/sveglia/route.ts) risponde:
 //   { ok, prova, scelti: [{ senior, chiave, colore, motivo }], scartati: [{ chiave, senior?, motivo }],
-//     conti: { oggi, rossi_oggi, ultima_ora }, avvisi: [], id?, via?, niente? }
+//     conti: { ultime_24_ore, rossi_24_ore, ultima_ora }, avvisi: [], id?, via?, niente? }
 // Quasi sempre non c'è niente da dire: chi è stato svegliato si vede nell'ufficio del Pannello, e il lavoro dell'AD
 // torna da lì. Si parla solo quando la porta non funziona.
 //
