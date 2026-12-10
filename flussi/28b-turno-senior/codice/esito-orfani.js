@@ -43,9 +43,10 @@ if (!funziona) {
   const rete = j.error !== undefined ? (typeof j.error === 'object' && j.error ? j.error.message || j.error.code : j.error) : '';
   guasto = String(corpo.error || rete || (codice ? `il Pannello ha risposto ${codice}` : 'il Pannello non risponde')).slice(0, 200);
 }
-// Lo stesso guasto con numeri o codici diversi a ogni giro («2 compiti…», «3 compiti…») resta lo stesso guasto: si dice
-// una volta sola (collaudo del 10/12). Si confronta il testo senza le cifre.
-const firma = guasto ? guasto.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '#').replace(/\d+/g, '#') : null;
+// Lo stesso guasto con numeri o codici diversi a ogni giro resta lo stesso guasto, e si dice una volta sola (collaudo
+// del 10/12): «2 compiti…» e «3 compiti…», un id di compito, o il codice della richiesta che Vercel mette nel suo
+// testo di timeout («fra1::abcd-1702…»). Si confronta il testo con ogni parola che contiene una cifra tolta.
+const firma = guasto ? guasto.replace(/\S*\d\S*/g, '#') : null;
 if (guasto && firma !== prima) {
   righe.push(`⚠️ <b>Il controllo della coda dell'ufficio non riesce</b>: ${esc(guasto)}. Riprovo da solo ogni 15 minuti; te lo dico quando torna a funzionare.`);
 } else if (!guasto && prima) {

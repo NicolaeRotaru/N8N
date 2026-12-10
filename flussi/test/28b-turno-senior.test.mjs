@@ -25,7 +25,10 @@ test('turno partito: in vero lo dice a Nicola, con quanti senior e dove guardare
 });
 
 test('turno in prova, o già dato: nessun messaggio', async () => {
-  assert.equal((await turno(risposta(200, { ok: true, via: 'ad', id: 'abc', quanti: 4 }), 'prova')).manda, false);
+  for (const MODALITA of ['prova', '', '  ', 'verissimo', 'falso']) {
+    assert.equal((await turno(risposta(200, { ok: true, via: 'ad', id: 'abc', quanti: 4 }), MODALITA)).manda, false, `MODALITA ${JSON.stringify(MODALITA)}`);
+  }
+  assert.equal((await turno(risposta(200, { ok: true, via: 'ad', id: 'abc', quanti: 4 }), ' Vero ')).manda, true);
   const p = await turno(risposta(200, { ok: true, prova: true, richiesta: '[ufficio] …', strada: 'ad' }), 'prova');
   assert.equal(p.esito, 'prova');
   assert.equal(p.manda, false);
@@ -93,6 +96,10 @@ test('orfani in prova: ricorda ma non manda', async () => {
   const g = await orfani(risposta(503, { ok: false, error: 'x' }), statico, 'prova');
   assert.equal(g.manda, false);
   assert.equal(statico.orfani_guasto, 'x');
+  // Solo «vero» scrive a Nicola: una MODALITA vuota o storta resta in prova anche qui (collaudo del 10/12).
+  const chiuso = risposta(200, { ok: true, aperti: 1, chiusi: [{ id: 'a', chi: 'AD', minuti: 90 }] });
+  for (const MODALITA of ['', '  ', 'verissimo', 'falso']) assert.equal((await orfani(chiuso, {}, MODALITA)).manda, false, `MODALITA ${JSON.stringify(MODALITA)}`);
+  assert.equal((await orfani(chiuso, {}, ' VERO ')).manda, true);
 });
 
 test('orfani: lo stesso guasto con numeri diversi a ogni giro si dice una volta sola (collaudo del 10/12)', async () => {
@@ -105,7 +112,29 @@ test('orfani: lo stesso guasto con numeri diversi a ogni giro si dice una volta 
   assert.equal(diverso.manda, true, 'un guasto diverso si dice');
 });
 
-test("orfani: un giro che ha chiuso qualcosa e ne ha mancato uno funziona ancora; senza chiusi è un guasto", async () => {
+test('orfani: il timeout di Vercel, col suo codice di richiesta diverso a ogni giro, si dice una volta sola', async () => {
+  const statico = {};
+  const vercel = (id) => risposta(504, `An error occurred with your deployment\n\nFUNCTION_INVOCATION_TIMEOUT\n\n${id}`);
+  const primo = await orfani(vercel('fra1::abcde-1702000000000-9f8e7d6c5b4a'), statico);
+  assert.equal(primo.manda, true);
+  assert.match(primo.messaggio, /FUNCTION_INVOCATION_TIMEOUT/);
+  assert.equal((await orfani(vercel('fra1::wxyzq-1702000900000-1a2b3c4d5e6f'), statico)).manda, false, 'un codice di richiesta nuovo non è un guasto nuovo');
+  assert.equal((await orfani(vercel('cdg1::iad1::kkkkk-1702001800000-ffffffffffff'), statico)).manda, false);
+  // Lo stesso per un id di compito che cambia nel testo dell'errore.
+  const st = {};
+  const conId = (id) => risposta(200, { ok: false, aperti: 3, chiusi: [], error: `il compito ${id} non si è potuto chiudere` });
+  assert.equal((await orfani(conId('1b2c3d4e-0000-4a4a-8b8b-123456789abc'), st)).manda, true);
+  assert.equal((await orfani(conId('9f9f9f9f-1111-4c4c-9d9d-cba987654321'), st)).manda, false);
+});
+
+test('orfani: un 200 senza ok:true non conta come giro riuscito', async () => {
+  for (const corpo of [{}, { aperti: 2 }, { ok: 'true' }, { ok: 1 }]) {
+    const r = await orfani(risposta(200, corpo));
+    assert.equal(r.esito, 'guasto', JSON.stringify(corpo));
+  }
+});
+
+test("orfani: un giro che ne chiude alcuni e ne manca uno dice i chiusi e il guasto; senza chiusi è un guasto lo stesso", async () => {
   const parziale = await orfani(risposta(200, { ok: false, aperti: 2, chiusi: [{ id: 'a', chi: 'AD', minuti: 70 }], error: '1 compiti orfani non si sono potuti chiudere' }));
   assert.equal(parziale.esito, 'guasto');
   assert.match(parziale.messaggio, /AD, fermo da 70 minuti/);

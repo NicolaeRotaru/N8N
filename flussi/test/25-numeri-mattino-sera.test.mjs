@@ -159,7 +159,7 @@ test('mezzogiorno: le finestre che scorrono e i problemi che calano non sono not
   const scorre = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, {
     a: { ...conGiroPrima, delta: { ordini_24h: -1, nuovi_clienti_24h: -2, ordini_7g: -1, carrelli_abbandonati_7g: -3, consegne_in_corso: 2, ordini_fermi: -1 } }, statico });
   assert.equal(scorre.silenzio, true, 'un ordine di ieri che esce dalle 24 ore non fa parlare l’AD');
-  for (const [k, atteso] of [['ordini_pagati', true], ['clienti', true], ['ordini_fermi', true], ['pagati_senza_payout', true], ['negozi_da_approvare', true], ['nuovi_clienti_24h', false], ['incasso_7g', false]]) {
+  for (const [k, atteso] of [['ordini_creati', true], ['ordini_pagati', true], ['clienti', true], ['negozi_da_approvare', true], ['recensioni', true], ['lead_negozi', true], ['ordini_fermi', true], ['pagati_senza_payout', true], ['carrelli_da_recuperare', true], ['nuovi_clienti_24h', false], ['incasso_7g', false], ['consegne_in_corso', false]]) {
     const l = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { a: { ...conGiroPrima, delta: { [k]: 1 } }, statico: { segnali_prima: ['4 ordini aperti da più di 2 ore'] } });
     assert.equal(l.silenzio !== true, atteso, `${k} +1: ${atteso ? 'è' : 'non è'} una notizia`);
   }
