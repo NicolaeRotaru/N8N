@@ -7,6 +7,7 @@
 // Tre tipi:
 //   { nome, tipo: 'testo', contenuto }                        → si salva il testo;
 //   { nome, tipo: 'immagine', base64, mime }                  → si salva l'immagine (jpeg, png, webp);
+//   { nome, tipo: 'documento', base64, mime: 'application/pdf' } → si salva il PDF (dal 10/12/2026, la chat dell'Ufficio);
 //   { nome, tipo: 'officina', percorso: '/file/<id>/<nome>' } → si salva solo il riferimento: il file lo prende n8n
 //                                                                dall'officina quando l'AD lo chiede. Solo immagini
 //                                                                (.jpg, .jpeg, .png, .webp): niente video in memoria.
@@ -15,13 +16,14 @@
 const voci = $('Da un altro flusso').all().map((i) => (i && i.json) || {});
 const MAX_TESTO = 512 * 1024; // byte di un allegato di testo
 const MAX_IMMAGINE = 1536 * 1024; // byte di un'immagine (dopo averla decodificata)
+const MAX_DOCUMENTO = 2560 * 1024; // byte di un PDF (dopo averlo decodificato)
 const MAX_CORSA = 8 * 1024 * 1024; // byte SALVATI in tutto per una corsa (per le immagini conta il base64, non il file)
 const MAX_ALLEGATI = 40;
 const MIME = ['image/jpeg', 'image/png', 'image/webp'];
 const byteDi = (s) => (typeof Buffer !== 'undefined' ? Buffer.byteLength(s, 'utf8') : unescape(encodeURIComponent(s)).length);
 const ferma = (motivo) => [{ json: { errore: motivo } }];
 // I primi byte dicono che cosa è davvero il file: un'immagine dichiarata png deve cominciare come un png.
-const FIRME = { 'image/jpeg': [[0xff, 0xd8, 0xff]], 'image/png': [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], 'image/webp': [[0x52, 0x49, 0x46, 0x46]] };
+const FIRME = { 'image/jpeg': [[0xff, 0xd8, 0xff]], 'image/png': [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], 'image/webp': [[0x52, 0x49, 0x46, 0x46]], 'application/pdf': [[0x25, 0x50, 0x44, 0x46, 0x2d]] };
 const primiByte = (b64) => {
   const pezzo = b64.slice(0, 24);
   if (typeof Buffer !== 'undefined') return [...Buffer.from(pezzo, 'base64')];
@@ -52,14 +54,16 @@ for (let i = 0; i < voci.length; i++) {
       const byte = byteDi(contenuto);
       if (byte > MAX_TESTO) return ferma(`${dove} («${nome}»): ${byte} byte, il massimo per un testo è ${MAX_TESTO}`);
       riga = { tipo, mime: 'text/plain; charset=utf-8', contenuto, byte, salvati: byte };
-    } else if (tipo === 'immagine') {
+    } else if (tipo === 'immagine' || tipo === 'documento') {
+      const doc = tipo === 'documento';
       const base64 = typeof a.base64 === 'string' ? a.base64.replace(/\s+/g, '') : '';
-      const mime = String(a.mime || 'image/jpeg').toLowerCase();
-      if (!base64 || base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return ferma(`${dove} («${nome}»): l'immagine non è in base64`);
-      if (!MIME.includes(mime)) return ferma(`${dove} («${nome}»): tipo d'immagine ${mime} non ammesso (${MIME.join(', ')})`);
+      const mime = String(a.mime || (doc ? 'application/pdf' : 'image/jpeg')).toLowerCase();
+      if (!base64 || base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return ferma(`${dove} («${nome}»): ${doc ? 'il documento' : "l'immagine"} non è in base64`);
+      if (doc ? mime !== 'application/pdf' : !MIME.includes(mime)) return ferma(`${dove} («${nome}»): ${doc ? `tipo di documento ${mime} non ammesso (solo application/pdf)` : `tipo d'immagine ${mime} non ammesso (${MIME.join(', ')})`}`);
       const byte = Math.floor((base64.length * 3) / 4) - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
-      if (byte > MAX_IMMAGINE) return ferma(`${dove} («${nome}»): ${byte} byte, il massimo per un'immagine è ${MAX_IMMAGINE}`);
-      if (!eDelTipo(base64, mime)) return ferma(`${dove} («${nome}»): il contenuto non è un'immagine ${mime}`);
+      const massimo = doc ? MAX_DOCUMENTO : MAX_IMMAGINE;
+      if (byte > massimo) return ferma(`${dove} («${nome}»): ${byte} byte, il massimo per ${doc ? 'un documento' : "un'immagine"} è ${massimo}`);
+      if (!eDelTipo(base64, mime)) return ferma(`${dove} («${nome}»): il contenuto non è ${doc ? 'un PDF' : `un'immagine ${mime}`}`);
       // nella tabella va il base64: è quello che occupa spazio
       riga = { tipo, mime, contenuto: base64, byte, salvati: base64.length };
     } else if (tipo === 'officina') {
@@ -74,7 +78,7 @@ for (let i = 0; i < voci.length; i++) {
       // nella tabella va solo il riferimento (1 KB nel conto); il file lo prende n8n quando l'AD lo chiede
       riga = { tipo, mime: mimeOff, contenuto: percorso, byte: 0, salvati: 1024 };
     } else {
-      return ferma(`${dove} («${nome}»): tipo «${tipo}» sconosciuto (testo, immagine, officina)`);
+      return ferma(`${dove} («${nome}»): tipo «${tipo}» sconosciuto (testo, immagine, documento, officina)`);
     }
     totale += riga.salvati;
     fila.push({ json: { lavoro: i, n: j, nome, ...riga } });

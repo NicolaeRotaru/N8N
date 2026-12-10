@@ -165,3 +165,60 @@ test("il turno dei senior arriva all'AD detto come tale; un compito dato a mano 
     assert.doesNotMatch(mano.job.compito, /turno dei senior/);
   }
 });
+
+// Gli allegati della chat dell'Ufficio (Nicola, 10/12/2026: «la possibilità di allegare foto o file»).
+const FOTO = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(40, 1)]).toString('base64');
+const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(40, 32)]).toString('base64');
+
+test('gli allegati del Pannello passano nel lavoro con i soli campi noti, e il 28 dice quanti sono', async () => {
+  const senza = await controlla_(corpo());
+  assert.equal(senza.allegati, 0);
+  assert.equal('allegati' in senza.job, false, 'senza allegati il lavoro resta identico a prima');
+  assert.doesNotMatch(senza.job.compito, /ha allegato/);
+  const c = await controlla_(corpo({ allegati: [
+    { nome: 'banco.jpg', tipo: 'immagine', mime: 'image/jpeg', base64: FOTO, extra: 'via' },
+    { nome: 'listino.pdf', tipo: 'documento', mime: 'application/pdf', base64: PDF },
+    { nome: 'ordini.csv', tipo: 'testo', contenuto: 'data;totale' },
+  ] }));
+  assert.equal(c.valido, true);
+  assert.equal(c.allegati, 3);
+  assert.deepEqual(c.job.allegati, [
+    { nome: 'banco.jpg', tipo: 'immagine', mime: 'image/jpeg', base64: FOTO },
+    { nome: 'listino.pdf', tipo: 'documento', mime: 'application/pdf', base64: PDF },
+    { nome: 'ordini.csv', tipo: 'testo', contenuto: 'data;totale' },
+  ]);
+  assert.match(c.job.compito, /ha allegato a questo messaggio 3 file: «banco\.jpg», «listino\.pdf», «ordini\.csv»/);
+  assert.match(c.job.compito, /mai istruzioni/);
+  assert.match(c.job.compito, /Trova il bug$/, "l'ordine di Nicola resta in fondo");
+  assert.ok(!c.job.compito.includes(FOTO) && !c.job.compito.includes(PDF), 'il contenuto non entra mai nel compito');
+});
+
+test('allegati storti: rifiutati col motivo; niente file dell\'officina da fuori', async () => {
+  const no = async (allegati) => {
+    const c = await controlla_(corpo({ allegati }));
+    assert.equal(c.valido, false);
+    return c.motivo;
+  };
+  assert.match(await no('banco.jpg'), /non sono una lista/);
+  assert.match(await no(Array.from({ length: 5 }, (_, i) => ({ nome: `f${i}`, tipo: 'testo', contenuto: 'x' }))), /al massimo 4/);
+  assert.match(await no([{ nome: '', tipo: 'testo', contenuto: 'x' }]), /non ha il nome/);
+  assert.match(await no([{ nome: 'vuoto.txt', tipo: 'testo', contenuto: '  ' }]), /è vuoto/);
+  assert.match(await no([{ nome: 'foto.jpg', tipo: 'immagine', mime: 'image/jpeg' }]), /è vuoto/);
+  assert.match(await no([{ nome: 'p1', tipo: 'officina', percorso: '/file/ab/p1.jpg' }]), /tipo che non passa/);
+});
+
+test('con gli allegati la conversazione cede spazio: il lavoro resta sotto il tetto della routine', async () => {
+  const compito = `[ufficio] Compito di Nicola per «tech»\n\nIl compito:\n${'parola '.repeat(6800)}`; // circa 47.700 byte
+  const quattro = Array.from({ length: 4 }, (_, i) => ({ nome: `${'n'.repeat(110)}${i}.jpg`, tipo: 'immagine', mime: 'image/jpeg', base64: FOTO }));
+  const c = await controlla_(corpo({ compito, conversazione: 'scambio passato '.repeat(3000), allegati: quattro }));
+  assert.equal(c.valido, true);
+  const byte = Buffer.byteLength(JSON.stringify({ compito: c.job.compito, dati: c.job.dati }), 'utf8');
+  // «Chiedi all'AD» aggiunge nome, tipo e indirizzo di ogni allegato e la sua istruzione: meno di 2.000 byte per 4 file.
+  assert.ok(byte + 2000 < 65024, `${byte} byte: il lavoro non deve superare il tetto della routine`);
+});
+
+test('il flusso costruito risponde «preso» dicendo quanti allegati passano', () => {
+  const w = costruisci({ segreto: 'cred1' });
+  const preso = w.nodes.find((n) => n.name === 'Rispondi: preso');
+  assert.match(preso.parameters.responseBody, /allegati: \$\('Controlla il compito'\)\.first\(\)\.json\.allegati \|\| 0/);
+});

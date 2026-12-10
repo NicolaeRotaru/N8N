@@ -66,7 +66,8 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
     { id: randomUUID(), name: 'Controlla il compito', type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(2), parameters: { jsCode: codice('controlla-compito.js') } },
     { id: randomUUID(), name: 'Valido?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(3), parameters: condizione('={{ $json.valido === true }}') },
     rispondi('Rifiuta', '={{ JSON.stringify({ ok: false, errore: $json.motivo }) }}', 400, pos(4, 1)),
-    rispondi('Rispondi: preso', "={{ JSON.stringify({ ok: true, lavoro_id: $('Controlla il compito').first().json.lavoro_id }) }}", 202, pos(4)),
+    // «allegati» (dal 10/12/2026): quanti file passano all'AD. Un 28 di prima non lo diceva, e il Pannello ora se ne accorge.
+    rispondi('Rispondi: preso', "={{ JSON.stringify({ ok: true, lavoro_id: $('Controlla il compito').first().json.lavoro_id, allegati: $('Controlla il compito').first().json.allegati || 0 }) }}", 202, pos(4)),
     { id: randomUUID(), name: "Per l'AD", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(5),
       parameters: { jsCode: "// Un solo lavoro per «Chiedi all'AD»: { flusso, compito, dati, schema }.\nreturn [{ json: $('Controlla il compito').first().json.job }];" } },
     { id: randomUUID(), name: "Chiedi all'AD", type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.3, position: pos(6), onError: 'continueRegularOutput', alwaysOutputData: true,

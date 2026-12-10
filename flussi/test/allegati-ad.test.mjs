@@ -412,3 +412,31 @@ test('il flusso «Allegati per l\'AD»: solo GET sul percorso fisso, gettone da 
   assert.ok(controllaAllegati(costruisciAllegati({})).some((p) => /credenziale/.test(p)));
   assert.ok(controllaAllegati({ ...w, settings: { ...w.settings, saveDataSuccessExecution: 'all' } }).some((p) => /non devono salvarsi/.test(p)));
 });
+
+// I PDF (dal 10/12/2026): la chat dell'Ufficio permette a Nicola di allegarli.
+const pdf = (n) => Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(n - 5, 32)]).toString('base64');
+
+test('documenti: un PDF vero passa fino a 2.560 KB; finto, troppo grande o di un altro tipo si ferma', async () => {
+  const errore = async (allegati) => (await allegatiDi([lavoro({ allegati })]))[0].json.errore || '';
+  const fila = await allegatiDi([lavoro({ allegati: [{ nome: 'listino.pdf', tipo: 'documento', mime: 'application/pdf', base64: pdf(4000) }] })]);
+  assert.deepEqual([fila[0].json.tipo, fila[0].json.mime, fila[0].json.byte, fila[0].json.salvati], ['documento', 'application/pdf', 4000, pdf(4000).length]);
+  assert.equal(await errore([{ nome: 'senza tipo', tipo: 'documento', base64: pdf(100) }]), '', 'senza mime vale PDF');
+  assert.equal(await errore([{ nome: 'al limite', tipo: 'documento', mime: 'application/pdf', base64: pdf(2560 * 1024) }]), '');
+  assert.match(await errore([{ nome: 'enorme', tipo: 'documento', mime: 'application/pdf', base64: pdf(2560 * 1024 + 1) }]), /2621441 byte, il massimo per un documento è 2621440/);
+  assert.match(await errore([{ nome: 'finto', tipo: 'documento', mime: 'application/pdf', base64: JPG }]), /il contenuto non è un PDF/);
+  assert.match(await errore([{ nome: 'word', tipo: 'documento', mime: 'application/msword', base64: pdf(100) }]), /solo application\/pdf/);
+  assert.match(await errore([{ nome: 'rotto', tipo: 'documento', base64: 'non è base64!' }]), /il documento non è in base64/);
+  // un PDF dichiarato immagine resta fuori: le immagini sono solo jpeg, png e webp
+  assert.match(await errore([{ nome: 'furbo', tipo: 'immagine', mime: 'application/pdf', base64: pdf(100) }]), /tipo d'immagine application\/pdf non ammesso/);
+});
+
+test('consegna dei documenti: il PDF esce come file; un documento con un altro tipo è 404', async () => {
+  const IMP = 'c'.repeat(64);
+  const cosa = async (riga) => (await eseguiCodice(COSA, { input: [{ json: riga }], nodi: { 'Impronta del gettone': [{ json: { impronta: IMP } }] } }))[0];
+  const viva = Date.now() + 60000;
+  const d = await cosa({ impronta: IMP, scade: viva, tipo: 'documento', mime: 'application/pdf', contenuto: pdf(200) });
+  assert.equal(d.json.azione, 'file');
+  assert.deepEqual([d.binary.file.mimeType, d.binary.file.fileName], ['application/pdf', 'allegato.pdf']);
+  assert.deepEqual((await cosa({ impronta: IMP, scade: viva, tipo: 'documento', mime: 'text/html', contenuto: pdf(200) })).json, { azione: '404' });
+  assert.deepEqual((await cosa({ impronta: IMP, scade: viva, tipo: 'immagine', mime: 'application/pdf', contenuto: pdf(200) })).json, { azione: '404' }, 'un PDF non esce come immagine');
+});
