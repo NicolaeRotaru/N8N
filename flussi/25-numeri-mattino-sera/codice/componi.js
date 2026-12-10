@@ -1,6 +1,7 @@
 // 25 · Componi il messaggio — il testo dell'AD se è arrivato bene; altrimenti (AD fermo, tetto
 // raggiunto, prova, database cieco) i soli numeri e le sentinelle, detto chiaramente.
 // Mezzogiorno senza novità («silenzio» dal lavoro): il messaggio si compone ma non parte.
+// Dal 10/12/2026 alle 6 in fondo c'è la salute di n8n (flusso 98), se il 25 l'ha chiesta: il testo è già HTML di Telegram.
 
 const cfg = $('Config').first().json;
 const a = $('Calcola i numeri').first().json;
@@ -43,7 +44,12 @@ const blocchi = [`${titolo} · ${esc(ora)}${VERO ? '' : ' · 🧪 prova'}`];
 if (testoAD) blocchi.push(esc(testoAD));
 else blocchi.push(`<i>Solo i numeri: ${esc(motivo)}.</i>`, (a.sentinelle || []).length ? (a.sentinelle || []).map((s) => `${PALLINO[s.colore] || '•'} ${esc(s.titolo)}`).join('\n') : 'Nessun segnale acceso.');
 blocchi.push(`<b>I numeri</b>\n${numeri.join('\n')}`);
-if ((a.gap || []).length) blocchi.push(`<b>Non misurato</b>\n${a.gap.map((g) => `• ${esc(g)}`).join('\n')}`);
+let salute = null;
+try { salute = momento === 'mattino' && $('Chiedi la salute di n8n').isExecuted ? ($('Chiedi la salute di n8n').first().json || {}) : null; } catch { salute = null; }
+const testoSalute = salute && typeof salute.testo === 'string' && salute.testo.trim() ? salute.testo.trim() : null;
+const gap = [...(a.gap || []), ...(salute && !testoSalute ? ['salute di n8n: il flusso 98 non ha risposto'] : [])];
+if (gap.length) blocchi.push(`<b>Non misurato</b>\n${gap.map((g) => `• ${esc(g)}`).join('\n')}`);
+if (testoSalute) blocchi.push(testoSalute);
 let messaggio = blocchi.join('\n\n');
 if (messaggio.length > 3900) messaggio = `${messaggio.replace(/<\/?[bi]>/g, '').slice(0, 3860).replace(/&[a-z]*$/i, '')}\n… (accorciato)`;
 return [{ json: { messaggio, con_testo_ad: !!testoAD, motivo, momento, manda: VERO && lavoro.silenzio !== true } }];

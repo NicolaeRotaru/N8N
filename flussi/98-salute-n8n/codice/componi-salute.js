@@ -1,6 +1,6 @@
 // 98 · Componi la salute — per ogni flusso acceso: quando ha girato bene l'ultima volta e quante
-// volte è fallito nelle ultime ORE_FINESTRA ore. Esce un testo corto (HTML di Telegram) che il 17
-// mette in fondo al messaggio delle 8:10, e i numeri per chi lo chiama.
+// volte è fallito nelle ultime ORE_FINESTRA ore. Esce un testo corto (HTML di Telegram) che il 25
+// mette in fondo al piano del mattino delle 6, e i numeri per chi lo chiama.
 //
 // Onestà: un flusso che per scelta non salva i giri buoni (saveDataSuccessExecution = none) non ha
 // un «ultimo giro buono» leggibile: si scrive «giri buoni non salvati», mai «mai girato».

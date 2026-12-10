@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
-import { costruisci, controlla, QUANDO_GIORNO, QUANDO_VENERDI, TRIGGER_VENERDI } from '../25-numeri-mattino-sera/costruisci.mjs';
+import { costruisci, controlla, saluteDa, QUANDO_GIORNO, QUANDO_VENERDI, TRIGGER_VENERDI, SALUTE_N8N, E_MATTINO } from '../25-numeri-mattino-sera/costruisci.mjs';
+import { costruisci as costruisci98 } from '../98-salute-n8n/costruisci.mjs';
 
 const leggi = (n) => readFileSync(new URL(`../25-numeri-mattino-sera/codice/${n}`, import.meta.url), 'utf8');
 const PREPARA = leggi('prepara-lavoro.js');
@@ -213,4 +214,113 @@ test('la sera senza il mattino di oggi lo dice, e un mattino cieco non diventa i
   const statico = { mattino: { data: '2026-12-10T05:00:00Z', numeri: { ordini_creati: 4 } } };
   await prepara({ MODALITA: 'prova', MOMENTO: 'mattino' }, { a: { ...conGiroPrima, quando: '2026-12-10T05:30:00Z', cieco: true, numeri: {} }, statico });
   assert.deepEqual(statico.mattino, { data: '2026-12-10T05:00:00Z', numeri: { ordini_creati: 4 } });
+});
+
+// ---- dal 10/12/2026: la salute di n8n (flusso 98) in fondo al piano del mattino ----
+
+const pezzi = { telegram: { id: 't', name: 'T' }, chatId: '1', marketplace: 'm', errorWorkflow: 'e', chiedi: 'c' };
+const uscite = (w, nome) => (w.connections[nome]?.main || []).map((ramo) => (ramo || []).map((x) => x.node));
+
+test('senza il 98 il 25 resta com’era: dall’AD dritto al messaggio, e i controlli sono a posto', () => {
+  const w = costruisci(pezzi);
+  assert.deepEqual(controlla(w), []);
+  assert.ok(!w.nodes.some((n) => n.name === SALUTE_N8N || n.name === E_MATTINO));
+  assert.deepEqual(uscite(w, 'Chiedi il testo all’AD'), [['Componi il messaggio']]);
+});
+
+test('col 98 il 25 lo chiama solo al mattino, dopo l’AD, lo aspetta e non si ferma se si guasta', () => {
+  const w = costruisci({ ...pezzi, salute: 's98' });
+  assert.deepEqual(controlla(w), []);
+  // L'AD riceve ancora il lavoro: «Chiedi all'AD» passa al sotto-flusso quello che gli arriva.
+  assert.deepEqual(uscite(w, 'Prepara il lavoro'), [['Chiedi il testo all’AD']]);
+  assert.deepEqual(uscite(w, 'Chiedi il testo all’AD'), [[E_MATTINO]]);
+  assert.deepEqual(uscite(w, E_MATTINO), [[SALUTE_N8N], ['Componi il messaggio']]);
+  assert.deepEqual(uscite(w, SALUTE_N8N), [['Componi il messaggio']]);
+  const se = w.nodes.find((n) => n.name === E_MATTINO);
+  assert.match(JSON.stringify(se.parameters), /\$\('Prepara il lavoro'\)\.first\(\)\.json\.dati\.momento === 'mattino'/);
+  const s98 = w.nodes.find((n) => n.name === SALUTE_N8N);
+  assert.equal(s98.type, 'n8n-nodes-base.executeWorkflow');
+  assert.equal(s98.parameters.workflowId.value, 's98');
+  assert.equal(s98.parameters.options.waitForSubWorkflow, true);
+  assert.equal(s98.onError, 'continueRegularOutput');
+  assert.equal(s98.alwaysOutputData, true);
+  // Il nome che il messaggio cerca è quello del nodo.
+  assert.ok(w.nodes.find((n) => n.name === 'Componi il messaggio').parameters.jsCode.includes(`$('${SALUTE_N8N}').isExecuted`));
+});
+
+const SALUTE = '<b>⚙️ Salute di n8n</b>\n🟢 9 flussi accesi, nessun giro fallito nelle ultime 24 ore.';
+const componi = async (momento, extra) => {
+  const [{ json: l }] = await eseguiCodice(PREPARA, { nodi: nodi({ MODALITA: 'vero', MOMENTO: momento }) });
+  return (await eseguiCodice(COMPONI, { nodi: nodi({ MODALITA: 'vero' }, { 'Prepara il lavoro': [{ json: l }],
+    'Chiedi il testo all’AD': [{ json: { ok: true, risultato: { testo: 'Il punto adesso: 4 ordini fermi.' } } }], ...extra }) }))[0].json;
+};
+
+test('al mattino la salute di n8n va in fondo al messaggio, così com’è (è già HTML)', async () => {
+  const m = await componi('mattino', { [SALUTE_N8N]: [{ json: { letto: true, testo: SALUTE } }] });
+  assert.ok(m.messaggio.endsWith(SALUTE), m.messaggio);
+  assert.match(m.messaggio, /4 ordini fermi/);
+  assert.equal(m.manda, true);
+});
+
+test('se il 98 non risponde il piano del mattino parte lo stesso e lo dice fra le cose non misurate', async () => {
+  for (const r of [{ error: { message: 'Workflow does not exist' } }, {}, { testo: '   ' }]) {
+    const m = await componi('mattino', { [SALUTE_N8N]: [{ json: r }] });
+    assert.match(m.messaggio, /<b>Non misurato<\/b>[\s\S]*salute di n8n: il flusso 98 non ha risposto/);
+    assert.match(m.messaggio, /lead dei negozi: non letti/);
+    assert.equal(m.manda, true);
+  }
+});
+
+test('se il 98 non riesce a leggere n8n, il suo avviso arriva in fondo così com’è (è la forma vera del 98)', async () => {
+  const avviso = '<b>⚙️ Salute di n8n</b>\n⛔ Non riesco a leggere n8n (risposta 401): la salute dei flussi non è misurata.';
+  const m = await componi('mattino', { [SALUTE_N8N]: [{ json: { letto: false, testo: avviso } }] });
+  assert.ok(m.messaggio.endsWith(avviso), m.messaggio);
+  assert.ok(!m.messaggio.includes('flusso 98 non ha risposto'));
+  assert.equal(m.manda, true);
+});
+
+test('la condizione del mattino, valutata davvero, è vera solo alle 6', () => {
+  const se = costruisci({ ...pezzi, salute: 's98' }).nodes.find((x) => x.name === E_MATTINO);
+  const c = se.parameters.conditions.conditions[0];
+  assert.deepEqual(c.operator, { type: 'boolean', operation: 'true', singleValue: true });
+  const expr = c.leftValue.replace(/^=\{\{\s*/, '').replace(/\s*\}\}$/, '');
+  for (const [momento, atteso] of [['mattino', true], ['mezzogiorno', false], ['sera', false], ['settimana', false]]) {
+    const $ = (nome) => ({ first: () => ({ json: nome === 'Prepara il lavoro' ? { dati: { momento } } : {} }) });
+    assert.equal(new Function('$', `return (${expr});`)($), atteso, momento);
+  }
+});
+
+test('col 98 collegato, i controlli vedono ancora una citazione rotta nel 25', () => {
+  const w = costruisci({ ...pezzi, salute: 's98' });
+  w.nodes.find((x) => x.name === 'Componi il messaggio').parameters.jsCode += "\nconst y = $('Nodo che non c’è').first();";
+  assert.ok(controlla(w).some((p) => p.includes('Nodo che non c’è')));
+});
+
+test('la salute di n8n sta solo nel piano del mattino; senza il 98 nessuna riga in più', async () => {
+  for (const momento of ['mezzogiorno', 'sera', 'settimana']) {
+    const m = await componi(momento, { [SALUTE_N8N]: [{ json: { letto: true, testo: SALUTE } }] });
+    assert.ok(!m.messaggio.includes('Salute di n8n'), momento);
+    assert.ok(!m.messaggio.includes('flusso 98'), momento);
+  }
+  const senza = await componi('mattino', {});
+  assert.ok(!senza.messaggio.includes('Salute di n8n'));
+  assert.ok(!senza.messaggio.includes('flusso 98'));
+});
+
+test('il 25 collega il 98 solo se su n8n c’è e legge con una chiave vera', () => {
+  const conChiave = { ...costruisci98({ errorWorkflow: 'e', credenzialeN8n: { id: 'k1', name: 'n8n - API (lettura)' } }), id: 'id98' };
+  const segnaposto = { ...costruisci98({ errorWorkflow: 'e' }), id: 'id98' };
+  const altri = [{ id: 'x', name: '21 · Sentinella dei dati', nodes: [] }];
+  assert.equal(saluteDa([...altri, conChiave]), 'id98');
+  assert.equal(saluteDa([...altri, segnaposto]), undefined);
+  assert.equal(saluteDa(altri), undefined);
+  assert.equal(saluteDa(undefined), undefined);
+  // JSON andata e ritorno, la forma che arriva dall'API: un oggetto credenziale per nodo. Con structuredClone
+  // il costruttore condivide lo stesso oggetto fra i nodi, e cambiarne uno li cambierebbe tutti.
+  const mezza = JSON.parse(JSON.stringify(conChiave));
+  const http = mezza.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
+  assert.ok(http.length > 1);
+  http[http.length - 1].credentials.httpHeaderAuth.id = 'SEGNAPOSTO_N8N_API';
+  assert.equal(http[0].credentials.httpHeaderAuth.id, 'k1');
+  assert.equal(saluteDa([mezza]), undefined, 'una sola chiamata col segnaposto basta a non collegarlo');
 });
