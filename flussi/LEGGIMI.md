@@ -294,6 +294,8 @@ se riempito, blocca il ritorno a quell'indirizzo soltanto. Ogni compito conta ne
 
 Dal 9/12/2026 il 28 riconosce anche i compiti con `fonte: "turno"`: sono quelli del 28b qui sotto. All'AD arriva
 la stessa istruzione, solo con la prima riga diversa («è il turno dei senior, non l'ha scritto Nicola a mano»).
+Dal 10/12/2026 lo stesso per `fonte: "sveglia"`, i compiti della sveglia dei senior (28c e 21): la prima riga dice
+«è una sveglia dei senior, la manda da sola il Pannello quando un segnale vero è scattato».
 
 ## 28b · Turno dei senior — i senior cercano lavoro da soli, una volta a settimana
 
@@ -332,6 +334,47 @@ N8N_API_KEY=… node flussi/28b-turno-senior/costruisci.mjs --manda   # prende l
 
 Nel Config: `QUANTI` (da 1 a 6, di serie 4) e `CONVOCA` (fino a 3 senior da chiamare per nome, separati da virgola).
 Le prove: `test/28b-turno-senior.test.mjs`.
+
+## 28c · Sveglia dei senior — un senior si alza da solo quando c'è un lavoro suo da fare adesso
+
+**A cosa serve.** Nicola, 10/12/2026: «voglio che siano proprio tutti i senior che da soli si accendono, si svegliano,
+vedono se il lavoro che possono fare lo possono fare adesso». Il turno del 28b manda i senior a cercare lavoro una
+volta a settimana; la sveglia li chiama quando il lavoro c'è già. Per esempio: il 21 vede 3 ordini fermi da più di
+2 ore, e operations viene svegliato per chiamare il negozio. Nessun senior resta acceso ad aspettare: i token si
+spendono solo quando c'è un lavoro vero. Il contratto completo sta in ad-mycity,
+`consegne/automazioni/2026-12-10-sveglia-dei-senior/SPEC.md`.
+
+**Come lavora.** n8n è solo l'orologio, la decisione sta nel Pannello. Ai minuti 7, 22, 37 e 52 di ogni ora (ora di
+Piacenza; non cade insieme al 21 e agli orfani, che girano ai minuti 0, 15, 30 e 45) il flusso manda
+`POST /api/ufficio/sveglia` col segreto del 28 e il corpo `{ prova, senior? }`. Il Pannello guarda la caccia al
+lavoro (lavori gialli o rossi trovati e mai presi, passaggi fermi, promesse scadute) e il registro delle sveglie, e
+controlla i tetti: di notte (22-7) passa solo il rosso, al massimo 2 risvegli all'ora, 3 al giorno più 4 rossi. Se
+qualcuno va svegliato scrive **un** compito «sveglia» e lo manda al 28 con `fonte: "sveglia"`; il 28 lo passa al
+90b, l'AD affida il lavoro ai senior con Task. Il flusso legge la risposta e riassume chi è stato scelto e perché gli
+altri no. Un guasto della porta (risponde 4xx o 5xx, non risponde, risponde una pagina o un corpo che non si legge)
+va al «99 · Avvisi errori» **una volta sola**: lo stesso guasto non si ridice finché non torna a funzionare, e quando
+torna Nicola lo sa su Telegram. La memoria del guasto la scrive un nodo che finisce bene; il giro lo ferma il nodo
+dopo, «Manda il guasto al 99».
+
+**Quanto costa.** Il flusso costa zero: niente IA, e in prova il Pannello risponde soltanto. Ogni risveglio (un senior
+in un compito) costa circa 175 mila token. Col tetto di serie del Pannello (3 al giorno più 4 rossi) sono al massimo
+7 risvegli al giorno, cioè circa 1,2 milioni di token nel giorno peggiore. Ogni compito è una corsa della routine e
+conta nel tetto di «Chiedi all'AD» di 40 corse al giorno: al massimo 7 su 40, anche meno, perché un compito può
+svegliare fino a 3 senior.
+
+**Per accenderlo.** Nasce **spento** e in **prova** (`prova: true`: il Pannello dice chi sveglierebbe e non scrive
+niente). Serve che il Pannello abbia la porta nuova (la PR di ad-mycity del 10/12/2026: prima risponde 401 o 404) e
+che il 28 sia acceso. Si accende in prova e si guarda qualche giorno cosa sceglierebbe; poi `MODALITA` = `vero` nel
+Config (o `--vero`). `SENIOR` vuoto = il gruppo di prova del Pannello (operations, customer-success, account-negozi,
+onboarding-negozi, crm-lifecycle); «tutti» = tutti i senior; oppure nomi separati da virgola. Un nome che il Pannello
+non conosce lo fa rispondere 400, e l'errore arriva al 99 col motivo.
+
+```bash
+N8N_API_KEY=… node flussi/28c-sveglia-senior/costruisci.mjs --manda   # prende la credenziale dal 28
+```
+
+Le prove: `test/28c-sveglia-senior.test.mjs`. Il flusso cammina su risposte finte con `test/percorri-flusso.mjs`,
+che lo segue nodo per nodo come n8n.
 
 ## Chiedi all'AD · niente più API di Claude a pagamento
 
@@ -489,6 +532,11 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   carrelli (chiedeva la colonna `id`, che `abandoned_carts` non ha: risposta 400) e gli ordini in
   ritardo (cercava `expected_delivery`, che non esiste: lo slot è un testo, «Oggi · 11:00–13:00»).
   Il 25/11 i due numeri veri erano 4 e 4.
+  Dal 10/12/2026 la chiave `SVEGLIA` nel Config (spenta di serie, prova, vera; un valore storto vale spenta, e si
+  scrive «vera», non «vero») manda anche le sentinelle accese alla sveglia dei senior del Pannello, se il giro non è
+  cieco. È un ramo a parte, sotto l'avviso: un guasto della porta non ferma il flusso e non cambia il messaggio su
+  Telegram; resta solo nella memoria del flusso (`sveglia_ultima`), e al 99 lo dice il 28c. Spenta, il 21 fa
+  esattamente quello che faceva prima (`test/21-sentinella-sveglia.test.mjs`).
 - **21b · Controllo delle schede prodotto** — dal 9/12/2026 (Nicola: «analizzare ogni singolo prodotto, ogni cosa
   che c'è dentro la scheda, e controllare che tutto combaci»). Ogni mattina alle 7:20 legge in sola lettura prodotti,
   categorie, negozi e varianti, apre ogni foto con una richiesta HEAD (stato, tipo, peso e impronta del file) e
@@ -531,7 +579,7 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   In prova i lavori partono con `non_mandare`: la routine dell'AD non si accende e non si conta.
 
 ```bash
-N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs --manda   # la chiave del database la prende dal 17
+N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs --manda   # la chiave del database dal 17, il segreto della sveglia dal 28
 N8N_API_KEY=… node flussi/21b-controllo-schede/costruisci.mjs --manda  # la chiave del database la prende dal 17
 N8N_API_KEY=… node flussi/22-sito-risponde/costruisci.mjs --manda
 N8N_API_KEY=… node flussi/24-radar-web/costruisci.mjs --manda               # trova «Chiedi all'AD» per nome

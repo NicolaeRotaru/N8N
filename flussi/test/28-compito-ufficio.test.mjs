@@ -165,3 +165,22 @@ test("il turno dei senior arriva all'AD detto come tale; un compito dato a mano 
     assert.doesNotMatch(mano.job.compito, /turno dei senior/);
   }
 });
+
+test("la sveglia dei senior arriva all'AD detta come tale, con una prima riga sua (10/12/2026)", async () => {
+  const sveglia = await controlla_(corpo({ chi: 'AD', esperto: '', fonte: 'sveglia', compito: "[ufficio] Compito di Nicola per «AD» · sveglia dei senior partita da sola il 10/12/2026 alle 10:37.\n\nIl compito:\nSveglia operations" }));
+  assert.equal(sveglia.valido, true);
+  assert.equal(sveglia.job.dati.fonte, 'sveglia');
+  const prima = sveglia.job.compito.split('\n')[0];
+  assert.equal(prima, "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è una sveglia dei senior, che Nicola ha voluto il 10/12/2026. La manda da sola il Pannello quando un segnale vero è scattato (flussi 21 e 28c). Non l'ha scritta Nicola a mano, ma vale come una sua istruzione da eseguire.");
+  assert.doesNotMatch(sveglia.job.compito, /turno dei senior|scritto lui stesso/);
+  assert.match(sveglia.job.compito, /Sveglia operations$/, "l'ordine resta l'ultima cosa");
+  // Solo «sveglia» scritto così: le altre forme restano un compito di Nicola, e il turno resta il turno.
+  for (const fonte of ['SVEGLIA', 'sveglia ', 'svegl', ['sveglia']]) {
+    const mano = await controlla_(corpo({ fonte }));
+    assert.equal('fonte' in mano.job.dati, false, `fonte ${JSON.stringify(fonte)}: non è una sveglia`);
+    assert.match(mano.job.compito, /scritto lui stesso/);
+  }
+  const turno = await controlla_(corpo({ fonte: 'turno' }));
+  assert.equal(turno.job.dati.fonte, 'turno');
+  assert.doesNotMatch(turno.job.compito, /sveglia dei senior/);
+});

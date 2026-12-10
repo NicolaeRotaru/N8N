@@ -150,7 +150,8 @@ test('recensione bassa: al primo giro fissa la base, poi suona solo sulle nuove'
 });
 
 test('il flusso 21: ogni 15 minuti, sola lettura, errori al 99, controlli a posto', () => {
-  const w = costruisci({ telegram: { id: 't', name: 'T' }, chatId: '1', marketplace: 'm', errorWorkflow: 'e' });
+  // segreto: dal 10/12/2026 il ramo della sveglia dei senior chiama il Pannello con la credenziale del 28.
+  const w = costruisci({ telegram: { id: 't', name: 'T' }, chatId: '1', marketplace: 'm', errorWorkflow: 'e', segreto: 's' });
   assert.deepEqual(controlla(w), []);
   const trigger = w.nodes.find((n) => n.type === 'n8n-nodes-base.scheduleTrigger');
   assert.deepEqual(trigger.parameters.rule.interval[0], { field: 'minutes', minutesInterval: 15 });
