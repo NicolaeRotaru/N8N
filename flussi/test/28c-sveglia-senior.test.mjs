@@ -153,7 +153,8 @@ test('lo stesso guasto si dice una volta sola, finché non torna a funzionare; q
 // dalla rotta del Pannello con database e n8n finti, prova «RICOLLAUDO D2 seq»): dalle 08:07 rifiutata o ferma dal blocco
 // di un'ora (502, stesse parole), dalle 22:07 alle 06:52 «niente» (200: di notte il giallo tace), dalle 07:07 di nuovo 502.
 const ROTTO_24_ORE = JSON.parse(readFileSync(new URL('./fixture/sveglia-28-rifiuta-24-ore.json', import.meta.url), 'utf8'));
-const NIENTE = risposta(200, { ok: true, niente: true, prova: false, scelti: [], scartati: [{ chiave: 't:t-5e02d8', senior: 'customer-success', motivo: 'silenzio di notte: passa solo il rosso' }], conti: { ultime_24_ore: 0, rossi_24_ore: 0, ultima_ora: 0 }, avvisi: [] });
+const NIENTE_CORPO = () => ({ ok: true, niente: true, prova: false, scelti: [], scartati: [{ chiave: 't:t-5e02d8', senior: 'customer-success', motivo: 'silenzio di notte: passa solo il rosso' }], conti: { ultime_24_ore: 0, rossi_24_ore: 0, ultima_ora: 0 }, avvisi: [] });
+const NIENTE = risposta(200, NIENTE_CORPO());
 const PRESA = (extra) => risposta(200, { ok: true, prova: false, scelti: [{ senior: 'operations', chiave: 's:ordini-fermi:ab12', colore: 'rosso', motivo: 'ordini fermi' }], scartati: [], conti: { ultime_24_ore: 1, rossi_24_ore: 1, ultima_ora: 1 }, avvisi: [], ...extra });
 const RIFIUTO = risposta(502, { ok: false, error: 'la sveglia non è partita: n8n ha risposto 404: flusso spento', prova: false, scelti: [], scartati: [], niente: true, riprovo_dopo: '2026-12-10T08:00:00.000Z' });
 
@@ -173,10 +174,10 @@ test('m1 · col 28 che rifiuta per 24 ore (risposte vere della porta): 1 avviso 
   }
   assert.deepEqual(al99, [0], 'il guasto si dice una volta sola, alle 08:07: non di nuovo alle 07:07 del giorno dopo');
   assert.deepEqual(telegram, [], 'nessun «funziona di nuovo»: alle 22:07 il 28 era ancora spento');
-  assert.equal((await esito(ROTTO_24_ORE[60], statico)).guasto_aperto, true, 'di notte il guasto resta ricordato');
+  assert.equal((await esito(ROTTO_24_ORE[60], statico)).guasto_ricordato, true, 'di notte il guasto resta ricordato');
 });
 
-test('m1 · dopo un guasto vero: un 200 «niente» non chiude il guasto né manda niente; una sveglia presa o una prova riuscita sì', async () => {
+test('m1 · dopo un guasto vero: un 200 «niente» non chiude il guasto né manda niente; una sveglia presa (via «ad») o una prova riuscita sì', async () => {
   const w = costruisci({ ...finti, vero: true });
   // Una sveglia presa da n8n (via «ad», con l'id della riga): «funziona di nuovo», una volta.
   let statico = {};
@@ -193,16 +194,17 @@ test('m1 · dopo un guasto vero: un 200 «niente» non chiude il guasto né mand
   assert.match(torna.messaggi[0], /Svegliati: operations/);
   assert.deepEqual((await giro(w, PRESA({ via: 'ad', id: 'lav-2' }), statico)).messaggi, [], 'dopo il ritorno, zitto');
   assert.match(String((await giro(w, RIFIUTO, statico)).errore), /flusso spento/, 'un guasto dopo il ritorno si dice di nuovo');
-  // Ognuna delle prove da sola chiude il guasto: via «ad»; un id di una riga scritta (anche «incerto»); una prova riuscita.
-  for (const [perche, r] of [['via ad', PRESA({ via: 'ad' })], ['id scritto', PRESA({ via: 'incerto', id: 'lav-3' })], ['prova riuscita', risposta(200, { ok: true, prova: true, scelti: [], scartati: [] })]]) {
+  // Ognuna delle due prove da sola chiude il guasto: via «ad» (anche senza id); una prova riuscita.
+  for (const [perche, r] of [['via ad', PRESA({ via: 'ad' })], ['prova riuscita', risposta(200, { ok: true, prova: true, scelti: [], scartati: [] })]]) {
     statico = {};
     await giro(w, RIFIUTO, statico);
     const g = await giro(w, r, statico);
     assert.equal(g.messaggi.length, 1, perche);
     assert.match(g.messaggi[0], /funziona di nuovo/, perche);
   }
-  // Un 200 che non prova niente: senza prova scritta, senza via, senza id. Non chiude, non manda.
-  for (const r of [risposta(200, { ok: true, niente: true }), risposta(200, { ok: true, prova: false }), PRESA({ via: 'incerto', id: '  ' }), PRESA({ via: 'coda' })]) {
+  // Un 200 che non prova niente: senza prova scritta, senza via «ad». Non chiude, non manda. Anche un id scritto con via
+  // «incerto»: la riga c'è, ma n8n non ha detto di averla presa (m6 e m-D del terzo collaudo).
+  for (const r of [risposta(200, { ok: true, niente: true }), risposta(200, { ok: true, prova: false }), PRESA({ via: 'incerto', id: 'lav-3' }), PRESA({ id: 'lav-4' }), PRESA({ via: 'coda' })]) {
     statico = {};
     await giro(w, RIFIUTO, statico);
     const g = await giro(w, r, statico);
@@ -211,6 +213,81 @@ test('m1 · dopo un guasto vero: un 200 «niente» non chiude il guasto né mand
   }
   // Senza un guasto prima, un «niente» resta zitto come sempre.
   assert.deepEqual((await giro(w, NIENTE, {})).messaggi, []);
+});
+
+// G2 del terzo collaudo (lente B). Le risposte VERE della porta sul banco della lente B: il 21 manda un rosso «ordini
+// fermi» ogni 15 minuti, il 28 rifiuta, e il 28c (che chiama senza segnali) riceve 200 «niente». Due giornate:
+//   · notte: il 28 si spegne alle 22:30; 40 giri del 28c dalle 22:37; i primi 34 sono 200 «niente», poi 502 dalle 07:07;
+//   · giorno: il 28 risponde 404 dalle 08:00; 96 giri dalle 08:07, tutti 200 «niente».
+// Il Pannello aggiungerà guasto_aperto { da, motivo } (l'ultima sveglia vera non è partita e dopo nessuna è partita):
+// qui lo si aggiunge come lo manderà, da quando il primo rosso è stato rifiutato.
+const fixture = (f) => JSON.parse(readFileSync(new URL(`./fixture/${f}`, import.meta.url), 'utf8'));
+const NOTTE = fixture('sveglia-21-rossi-28-spento-notte.json');
+const GIORNO_404 = fixture('sveglia-21-rossi-28-404-24-ore.json');
+const MOTIVO_404 = 'n8n ha risposto 404: flusso spento';
+const conAperto = (seq, da, { anche502 = true } = {}) => seq.map((r) => (r.statusCode !== 200 && !anche502 ? r
+  : { ...r, body: { ...r.body, guasto_aperto: { da, motivo: MOTIVO_404 } } }));
+const cammina = async (seq) => {
+  const w = costruisci({ ...finti, vero: true });
+  const statico = {};
+  const al99 = [];
+  const telegram = [];
+  for (const [i, r] of seq.entries()) {
+    const g = await giro(w, r, statico);
+    if (g.errore) al99.push(i);
+    telegram.push(...g.messaggi);
+  }
+  return { al99, telegram, statico };
+};
+
+test('G2 · i rossi del 21 rifiutati dal 28: il guasto aperto va al 99 al primo giro, anche di notte, e una volta sola', async () => {
+  // Il dato grezzo, contato a parte: di notte 34 risposte 200 «niente» prima del primo 502; di giorno 96 su 96.
+  assert.equal(NOTTE.length, 40);
+  assert.equal(NOTTE.findIndex((r) => r.statusCode !== 200), 34);
+  assert.ok(NOTTE.slice(0, 34).every((r) => r.body.ok === true && r.body.niente === true && r.body.guasto_aperto === undefined));
+  assert.equal(GIORNO_404.length, 96);
+  assert.ok(GIORNO_404.every((r) => r.statusCode === 200 && r.body.niente === true && r.body.guasto_aperto === undefined));
+  // Senza il campo del Pannello il 28c non può vederlo: il primo avviso arriva alle 07:07 (giro 34), di giorno mai.
+  assert.deepEqual((await cammina(NOTTE)).al99, [34], 'il limite di oggi, senza il campo');
+  assert.deepEqual((await cammina(GIORNO_404)).al99, []);
+  // Col campo: al 99 al giro 0 (22:37, il primo dopo il rifiuto delle 22:30), e poi mai più; nessun «funziona di nuovo».
+  for (const [nome, seq] of [['notte', conAperto(NOTTE, '2026-12-10T21:30:00.000Z')], ['notte, 502 senza il campo', conAperto(NOTTE, '2026-12-10T21:30:00.000Z', { anche502: false })], ['giorno 404', conAperto(GIORNO_404, '2026-12-10T07:00:00.000Z')]]) {
+    const r = await cammina(seq);
+    assert.deepEqual(r.al99, [0], `${nome}: al 99 al primo giro, e non uno ogni giro`);
+    assert.deepEqual(r.telegram, [], `${nome}: nessun «funziona di nuovo» mentre il guasto è aperto`);
+    assert.ok(r.statico.sveglia_guasto, `${nome}: il guasto resta ricordato`);
+  }
+});
+
+test('G2 · guasto_aperto: un 200 col campo è un guasto; finché il campo resta non si scrive «funziona di nuovo»', async () => {
+  const w = costruisci({ ...finti, vero: true });
+  const aperto = { da: '2026-12-10T21:30:00.000Z', motivo: MOTIVO_404 };
+  const statico = {};
+  const primo = await esito(risposta(200, { ...NIENTE_CORPO(), guasto_aperto: aperto }), statico);
+  assert.equal(primo.al_99, true);
+  assert.equal(primo.aperto, true);
+  assert.match(primo.messaggio, /la sveglia non è partita: n8n ha risposto 404: flusso spento/);
+  assert.match(primo.messaggio, /dalle 10\/12, 22:30/, "l'ora di Piacenza da cui il guasto è aperto");
+  assert.match(primo.messaggio, /anche i rossi della sentinella non arrivano ai senior/);
+  assert.equal((await esito(risposta(200, { ...NIENTE_CORPO(), guasto_aperto: aperto }), statico)).al_99, false, 'una volta sola');
+  assert.equal((await giro(w, RIFIUTO, statico)).errore, null, 'il 502 della porta per lo stesso rifiuto è lo stesso guasto');
+  // Il campo vince anche su via «ad» e sulla prova: finché c'è, il guasto non si chiude.
+  for (const r of [PRESA({ via: 'ad', id: 'x', guasto_aperto: aperto }), risposta(200, { ok: true, prova: true, scelti: [], scartati: [], guasto_aperto: aperto })]) {
+    const g = await giro(w, r, statico);
+    assert.equal(g.errore, null);
+    assert.deepEqual(g.messaggi, []);
+  }
+  assert.deepEqual((await giro(w, NIENTE, statico)).messaggi, [], 'campo sparito ma un «niente» non dimostra niente');
+  const torna = await giro(w, PRESA({ via: 'ad', id: 'lav-9' }), statico);
+  assert.equal(torna.messaggi.length, 1);
+  assert.match(torna.messaggi[0], /funziona di nuovo/);
+  // Un campo senza motivo (o solo «true») è un guasto lo stesso; false o null no.
+  for (const ga of [true, {}, { da: 'non è una data' }]) {
+    const e = await esito(risposta(200, { ...NIENTE_CORPO(), guasto_aperto: ga }), {});
+    assert.equal(e.al_99, true, JSON.stringify(ga));
+    assert.match(e.messaggio, /la sveglia non è partita: n8n non ha preso l'ultima sveglia/);
+  }
+  for (const ga of [false, null]) assert.equal((await esito(risposta(200, { ...NIENTE_CORPO(), guasto_aperto: ga }), {})).al_99, false, JSON.stringify(ga));
 });
 
 test('il timeout di Vercel, col codice della richiesta diverso a ogni giro, va al 99 una volta sola', async () => {

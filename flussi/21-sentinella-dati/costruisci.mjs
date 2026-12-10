@@ -21,15 +21,18 @@
 // RICARICARE (D1 del collaudo del 10/12/2026): il 21 gira in vero dalle 17:27 del 10/12. Con --manda, senza --vero né
 // --prova, il costruttore TIENE la MODALITA e la SVEGLIA del flusso vivo su n8n e lo stampa («Tengo MODALITA=vero dal
 // flusso vivo…»). Se il flusso vivo non dice la sua MODALITA si ferma prima di caricare. --vero e --prova vincono sempre.
+// --sveglia <valore> scrive la SVEGLIA (per la settimana di prova: --sveglia prova). Una SVEGLIA che sveglia davvero si
+// carica solo se il «28c · Sveglia dei senior» su n8n è in vero: è il 28c che dice al 99 quando una sveglia non parte
+// (G2 e m5 del terzo collaudo, 11/12/2026). Altrimenti il costruttore si ferma prima di caricare.
 //
-// Uso: N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs [--manda] [--vero|--prova] [--marketplace <id>] [--segreto <id>] [--scrivi <path>]
+// Uso: N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs [--manda] [--vero|--prova] [--sveglia <spenta|prova|vera>] [--marketplace <id>] [--segreto <id>] [--scrivi <path>]
 
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { nodoConfig, letturaSupabase, condizione, nodoTelegram, impostazioni, controllaBase, principaleComune } from '../comune.mjs';
-import { trovaFlusso } from '../nomi.mjs';
+import { nodoConfig, letturaSupabase, condizione, nodoTelegram, impostazioni, controllaBase, principaleComune, vociDelConfig } from '../comune.mjs';
+import { NOMI, trovaFlusso } from '../nomi.mjs';
 import { NOME_28, NOME_SEGRETO_28, PANNELLO_URL } from '../28-compito-ufficio/costruisci.mjs';
 
 export const NOME_21 = '21 · Sentinella dei dati';
@@ -41,8 +44,12 @@ export const SVEGLIA_DI_SERIE = 'spenta';
 // Le parole che accendono la sveglia DAVVERO, senza badare a maiuscole e spazi (M7 del collaudo: «vero», la parola di
 // MODALITA, valeva spenta senza dirlo). La stessa lista è in codice/sveglia-segnali.js: una prova le tiene uguali.
 export const SVEGLIA_ACCENDONO = ['accesa', 'vera', 'vero', 'sì', 'si', 'on', 'true'];
-// Le voci del Config che, ricaricando con --manda, si tengono dal flusso vivo (comune.mjs, valoriDaTenere).
+// Le voci del Config che, ricaricando con --manda, si tengono dal flusso vivo (comune.mjs, valoriDaTenere). SVEGLIA si
+// cambia con --sveglia <valore>.
 export const TIENI_21 = ['MODALITA', 'SVEGLIA'];
+const normale = (v) => String(v ?? '').trim().toLowerCase();
+/** Che cosa fa un valore di SVEGLIA: 'vera' (sveglia davvero), 'prova' o 'spenta'. La stessa regola del bivio. */
+export const statoSveglia = (v) => (SVEGLIA_ACCENDONO.includes(normale(v)) ? 'vera' : normale(v) === 'prova' ? 'prova' : 'spenta');
 export const PORTA_SVEGLIA = '/api/ufficio/sveglia';
 export const SVEGLIA_ACCESA = 'Sveglia accesa?';
 export const SVEGLIA_PREPARA = 'Sveglia: prepara i segnali';
@@ -154,8 +161,11 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, segre
   return { name: NOME_21, nodes: nodi, connections: collega, settings: impostazioni(errorWorkflow) };
 }
 
-/** `tenuti`: i valori presi dal flusso vivo con --manda (comune.mjs, valoriDaTenere); senza, valgono quelli di serie. */
-export function controlla(w, { tenuti } = {}) {
+/**
+ * `tenuti`: i valori presi dal flusso vivo con --manda o scritti nel comando (comune.mjs); senza, valgono quelli di serie.
+ * `scritte`: le voci scritte nel comando (--sveglia). `elenco`: i flussi su n8n, solo con --manda.
+ */
+export function controlla(w, { tenuti, scritte = {}, elenco } = {}) {
   // L'unica scrittura ammessa è la chiamata alla porta della sveglia, mai sul database del marketplace.
   const problemi = controllaBase(w, { scrittureAmmesse: [SVEGLIA_CHIAMA] });
   const n = w.nodes.find((x) => x.name === SVEGLIA_CHIAMA);
@@ -171,6 +181,21 @@ export function controlla(w, { tenuti } = {}) {
   if (tenuti?.SVEGLIA === undefined && sveglia !== SVEGLIA_DI_SERIE) problemi.push(`SVEGLIA non nasce «${SVEGLIA_DI_SERIE}»`);
   if (tenuti?.SVEGLIA !== undefined && sveglia !== tenuti.SVEGLIA) problemi.push(`SVEGLIA non è quella del flusso vivo («${tenuti.SVEGLIA}»)`);
   if (tenuti?.MODALITA !== undefined && cfg.find((a) => a.name === 'MODALITA')?.value !== tenuti.MODALITA) problemi.push(`MODALITA non è quella decisa («${tenuti.MODALITA}»)`);
+  // Una SVEGLIA scritta male nel comando non si carica: con M7 varrebbe «spenta» senza dirlo.
+  if (scritte.SVEGLIA !== undefined && !['spenta', 'prova', ...SVEGLIA_ACCENDONO].includes(normale(scritte.SVEGLIA))) {
+    problemi.push(`--sveglia ${scritte.SVEGLIA}: non lo conosco. Si scrive spenta, prova, oppure ${SVEGLIA_ACCENDONO.join(', ')}`);
+  }
+  // m5 e G2 del terzo collaudo: una SVEGLIA che sveglia davvero vuole il 28c vivo in vero. Il 21 non dice a nessuno se
+  // una sua sveglia non parte: lo dice il 28c al 99. E durante la settimana di prova il 21 resta in prova.
+  if (elenco && statoSveglia(sveglia) === 'vera') {
+    const c28 = trovaFlusso(elenco, NOMI.svegliaSenior);
+    const m28 = c28 ? normale(vociDelConfig(c28)?.MODALITA) : null;
+    if (m28 !== 'vero') {
+      const stato = !c28 ? 'non c\'è' : m28 === 'prova' ? 'è in prova' : 'non dice la sua MODALITA';
+      problemi.push(`SVEGLIA=${sveglia} sveglia davvero, ma il «${NOMI.svegliaSenior}» su n8n ${stato}: è lui che dice al 99 quando una sveglia non parte. `
+        + 'Prima il 28c in vero (node flussi/28c-sveglia-senior/costruisci.mjs --manda --vero), poi questo; oppure ricarica il 21 con --sveglia prova');
+    }
+  }
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(String(cfg.find((a) => a.name === 'PANNELLO_URL')?.value || ''))) problemi.push('PANNELLO_URL non è un indirizzo https senza percorso');
   return problemi;
 }

@@ -10,7 +10,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { valoriDaTenere, vociDelConfig } from '../comune.mjs';
@@ -92,7 +94,8 @@ test('D1 · il 21 tiene anche la SVEGLIA del flusso vivo, e la MODALITA prova se
   assert.equal(cfg.SVEGLIA, 'prova');
   assert.match(r.stdout, /Tengo SVEGLIA=prova dal flusso vivo/);
   // Maiuscole e spazi nella MODALITA viva: si capisce lo stesso, e va su n8n scritta pulita.
-  const r2 = await lancia(COSTRUTTORE_21, ['--manda'], [...DI_CONTORNO, VIVO_21({ MODALITA: ' Vero ', SVEGLIA: 'vera' })]);
+  // (Una SVEGLIA che sveglia davvero vuole il 28c vivo in vero: qui c'è.)
+  const r2 = await lancia(COSTRUTTORE_21, ['--manda'], [...DI_CONTORNO, VIVO_28C(), VIVO_21({ MODALITA: ' Vero ', SVEGLIA: 'vera' })]);
   assert.equal(r2.codice, 0, r2.stderr);
   assert.equal(configDi(r2.scritture[0]).MODALITA, 'vero');
   assert.equal(configDi(r2.scritture[0]).SVEGLIA, 'vera');
@@ -159,19 +162,93 @@ test('D1 · il 28c: stessa regola sulla MODALITA (vivo in vero resta in vero; nu
   assert.match(storto.stderr, /non scelgo da solo/);
 });
 
-test('D1 · i comandi di ricarico scritti nel LEGGIMI, presi così come sono: il 21 e il 28c vivi in vero restano in vero', async () => {
+test('D1 · i comandi del LEGGIMI per il 21 e il 28c, presi così come sono, fanno quello che dicono sui flussi vivi in vero', async () => {
   const leggimi = readFileSync(new URL('../LEGGIMI.md', import.meta.url), 'utf8');
   for (const [cartella, costruttore, vivo, id] of [['21-sentinella-dati', COSTRUTTORE_21, VIVO_21(), 'id-21'], ['28c-sveglia-senior', COSTRUTTORE_28C, VIVO_28C(), 'id-28c']]) {
-    const righe = [...leggimi.matchAll(new RegExp(`^N8N_API_KEY=… node flussi/${cartella}/costruisci\\.mjs([^#\\n]*)`, 'gm'))];
-    assert.ok(righe.length >= 1, `nel LEGGIMI c'è il comando di ricarico del ${cartella}`);
+    const righe = [...leggimi.matchAll(new RegExp(`^[ \\t]*N8N_API_KEY=… node flussi/${cartella}/costruisci\\.mjs([^#\\n]*)`, 'gm'))];
+    assert.ok(righe.length >= 2, `nel LEGGIMI ci sono i comandi del ${cartella}`);
     for (const riga of righe) {
       const argv = riga[1].trim().split(/\s+/).filter(Boolean);
       assert.ok(argv.includes('--manda'), riga[0]);
-      const r = await lancia(costruttore, argv, [...DI_CONTORNO, vivo]);
+      // Il 28c vivo in vero c'è sempre: così anche «--sveglia vera» si può caricare.
+      const r = await lancia(costruttore, argv, [...DI_CONTORNO, vivo, ...(vivo.id === 'id-28c' ? [] : [VIVO_28C()])]);
       assert.equal(r.codice, 0, `${riga[0]}\n${r.stderr}`);
       assert.equal(r.scritture[0]?.id, id, riga[0]);
-      assert.equal(configDi(r.scritture[0]).MODALITA, 'vero', `il comando del LEGGIMI «${riga[0].trim()}» rimette in prova un flusso vivo in vero`);
+      const cfg = configDi(r.scritture[0]);
+      // Senza --vero né --prova la MODALITA del flusso vivo (vero) resta: è il difetto D1.
+      const attesa = argv.includes('--prova') ? 'prova' : 'vero';
+      assert.equal(cfg.MODALITA, attesa, `il comando del LEGGIMI «${riga[0].trim()}» dà MODALITA=${cfg.MODALITA}`);
+      const i = argv.indexOf('--sveglia');
+      if (i >= 0) assert.equal(cfg.SVEGLIA, argv[i + 1], riga[0]);
     }
+  }
+  // La settimana di prova (sezione 28c): c'è il comando che mette in prova la SVEGLIA del 21, e passa col 28c in prova;
+  // il comando del vero no, finché il 28c è in prova.
+  const prova21 = [...leggimi.matchAll(/^[ \t]*N8N_API_KEY=… node flussi\/21-sentinella-dati\/costruisci\.mjs([^#\n]*--sveglia prova[^#\n]*)/gm)];
+  assert.equal(prova21.length, 1, 'il comando della settimana di prova per il 21');
+  const p = await lancia(COSTRUTTORE_21, prova21[0][1].trim().split(/\s+/), [...DI_CONTORNO, VIVO_21(), VIVO_28C({ MODALITA: 'prova' })]);
+  assert.equal(p.codice, 0, p.stderr);
+  assert.deepEqual([configDi(p.scritture[0]).MODALITA, configDi(p.scritture[0]).SVEGLIA], ['vero', 'prova'], 'gli avvisi restano, la sveglia in prova');
+  const vero21 = [...leggimi.matchAll(/^[ \t]*N8N_API_KEY=… node flussi\/21-sentinella-dati\/costruisci\.mjs([^#\n]*--sveglia vera[^#\n]*)/gm)];
+  assert.equal(vero21.length, 1, 'il comando del vero per il 21');
+  const v = await lancia(COSTRUTTORE_21, vero21[0][1].trim().split(/\s+/), [...DI_CONTORNO, VIVO_21(), VIVO_28C({ MODALITA: 'prova' })]);
+  assert.equal(v.codice, 1, 'col 28c in prova il comando del vero non passa');
+  assert.deepEqual(v.scritture, []);
+});
+
+test('m5 · --sveglia: la prova passa sempre; una SVEGLIA che sveglia davvero solo col 28c vivo in vero; un valore storto no', async () => {
+  // La settimana di prova: SVEGLIA=prova, MODALITA tenuta (vero), anche col 28c in prova.
+  const p = await lancia(COSTRUTTORE_21, ['--manda', '--sveglia', 'prova'], [...DI_CONTORNO, VIVO_21(), VIVO_28C({ MODALITA: 'prova' })]);
+  assert.equal(p.codice, 0, p.stderr);
+  assert.equal(configDi(p.scritture[0]).MODALITA, 'vero');
+  assert.equal(configDi(p.scritture[0]).SVEGLIA, 'prova');
+  assert.match(p.stdout, /SVEGLIA=prova perché hai scritto --sveglia prova\./);
+  // Sveglia vera: col 28c in prova, senza 28c, o col 28c che non dice la sua MODALITA, si ferma prima del PUT.
+  for (const [perche, c28, motivo] of [['28c in prova', [VIVO_28C({ MODALITA: 'prova' })], /è in prova: è lui che dice al 99/], ['28c assente', [], /non c'è: è lui che dice al 99/], ['28c senza MODALITA', [VIVO_28C({ SENIOR: '' })], /non dice la sua MODALITA/]]) {
+    for (const valore of ['vera', 'VERO', 'accesa', 'sì', 'on']) {
+      const r = await lancia(COSTRUTTORE_21, ['--manda', '--sveglia', valore], [...DI_CONTORNO, VIVO_21(), ...c28]);
+      assert.equal(r.codice, 1, `${perche}, --sveglia ${valore}: deve fermarsi`);
+      assert.deepEqual(r.scritture, [], `${perche}, --sveglia ${valore}: niente PUT`);
+      assert.match(r.stderr, motivo, perche);
+      assert.match(r.stderr, /--sveglia prova/, 'dice come andare avanti');
+    }
+  }
+  // Anche una SVEGLIA vera già sul flusso vivo (messa a mano su n8n) si ferma al ricarico, se il 28c è in prova.
+  const tenuta = await lancia(COSTRUTTORE_21, ['--manda'], [...DI_CONTORNO, VIVO_21({ MODALITA: 'vero', SVEGLIA: 'vero' }), VIVO_28C({ MODALITA: 'prova' })]);
+  assert.equal(tenuta.codice, 1);
+  assert.deepEqual(tenuta.scritture, []);
+  // Col 28c vivo in vero passa.
+  const ok = await lancia(COSTRUTTORE_21, ['--manda', '--sveglia', 'vera'], [...DI_CONTORNO, VIVO_21(), VIVO_28C()]);
+  assert.equal(ok.codice, 0, ok.stderr);
+  assert.equal(configDi(ok.scritture[0]).SVEGLIA, 'vera');
+  // Spenta e prova non chiedono niente al 28c.
+  const spenta = await lancia(COSTRUTTORE_21, ['--manda', '--sveglia', 'spenta'], [...DI_CONTORNO, VIVO_21({ MODALITA: 'vero', SVEGLIA: 'prova' })]);
+  assert.equal(spenta.codice, 0, spenta.stderr);
+  assert.equal(configDi(spenta.scritture[0]).SVEGLIA, 'spenta');
+  assert.match(spenta.stdout, /Il flusso vivo era SVEGLIA=prova\./);
+  // Un valore che non accende e non è «spenta» o «prova» (un errore di battitura) non si carica: varrebbe spenta in silenzio.
+  for (const storto of ['acceso', 'provaa', 'off']) {
+    const r = await lancia(COSTRUTTORE_21, ['--manda', '--sveglia', storto], [...DI_CONTORNO, VIVO_21(), VIVO_28C()]);
+    assert.equal(r.codice, 1, storto);
+    assert.deepEqual(r.scritture, []);
+    assert.match(r.stderr, /non lo conosco/, storto);
+  }
+  const vuota = await lancia(COSTRUTTORE_21, ['--manda', '--sveglia'], [...DI_CONTORNO, VIVO_21(), VIVO_28C()]);
+  assert.equal(vuota.codice, 1);
+  assert.match(vuota.stderr, /--sveglia vuole un valore/);
+  assert.deepEqual(vuota.scritture, []);
+  // Senza --manda (--scrivi): la SVEGLIA scritta va nel file; non c'è un 28c da guardare e niente va su n8n.
+  const dir = mkdtempSync(join(tmpdir(), 'sveglia-21-'));
+  try {
+    const file = join(dir, '21.json');
+    const s = await lancia(COSTRUTTORE_21, ['--sveglia', 'prova', '--scrivi', file], []);
+    assert.equal(s.codice, 0, s.stderr);
+    assert.deepEqual(s.scritture, []);
+    const w = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(vociDelConfig(w).SVEGLIA, 'prova');
+    assert.equal(vociDelConfig(w).MODALITA, 'prova');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

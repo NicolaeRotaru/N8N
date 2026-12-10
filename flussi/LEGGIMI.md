@@ -353,11 +353,20 @@ qualcuno va svegliato scrive **un** compito «sveglia» e lo manda al 28 con `fo
 90b, l'AD affida il lavoro ai senior con Task. Il flusso legge la risposta e riassume chi è stato scelto e perché gli
 altri no. Un guasto della porta (risponde 4xx o 5xx, non risponde, risponde una pagina o un corpo che non si legge)
 va al «99 · Avvisi errori» **una volta sola**: lo stesso guasto non si ridice finché non torna a funzionare, e quando
-torna Nicola lo sa su Telegram. «Torna» vuol dire che la porta lo dimostra: una sveglia presa (`via: "ad"`, o l'id di una
-riga scritta) oppure una risposta in prova riuscita. Un 200 «niente» (nessuno da svegliare) non lo dimostra: il guasto
-resta ricordato e non si scrive niente. Prima, col 28 spento, ogni sera alle 22:07 arrivava un falso «funziona di
-nuovo» e alle 07:07 il 99 ridiceva il guasto (`test/fixture/sveglia-28-rifiuta-24-ore.json`, 24 ore di risposte vere). La memoria del guasto la scrive un nodo che finisce bene; il giro lo ferma il nodo
-dopo, «Manda il guasto al 99».
+torna Nicola lo sa su Telegram. «Torna» vuol dire che la porta lo dimostra: una sveglia presa da n8n (`via: "ad"`)
+oppure una risposta in prova riuscita. Non lo dimostrano un 200 «niente» (nessuno da svegliare) né un id con
+`via: "incerto"` (la riga è scritta, ma n8n non ha detto di averla presa): il guasto resta ricordato e non si scrive
+niente. Prima, col 28 spento, ogni sera alle 22:07 arrivava un falso «funziona di nuovo» e alle 07:07 il 99 ridiceva il
+guasto (`test/fixture/sveglia-28-rifiuta-24-ore.json`, 24 ore di risposte vere). La memoria del guasto la scrive un
+nodo che finisce bene; il giro lo ferma il nodo dopo, «Manda il guasto al 99».
+
+**Il guasto aperto.** Il 28c chiama senza segnali: i rossi arrivano solo dal 21, e il 21 non avvisa nessuno se una
+sua sveglia non parte. Così, col 28 che rifiuta, il 28c riceveva 200 «niente» e taceva: di notte fino alle 07:07, di
+giorno anche per sempre (G2 del terzo collaudo, 11/12/2026). Il Pannello aggiunge alla risposta
+`guasto_aperto: { da, motivo }` quando l'ultima sveglia vera non è partita e dopo nessuna è partita. Il 28c tratta
+una risposta con quel campo come un guasto, anche se è un 200: va al 99 una volta sola, anche di notte, e finché il
+campo resta non scrive «funziona di nuovo». Il guasto aperto e il 502 con cui la porta dice lo stesso rifiuto sono lo
+stesso guasto: il 99 non lo ridice. Un Pannello che non manda ancora il campo lascia il buco com'era.
 
 **Quanto costa.** Il flusso costa zero: niente IA, e in prova il Pannello risponde soltanto. Ogni risveglio (un senior
 in un compito) costa circa 175 mila token. Col tetto di serie del Pannello (3 al giorno più 4 rossi) sono al massimo
@@ -372,10 +381,30 @@ sveglierebbe e non scrive niente). L'ordine conta per un motivo preciso. Il 28 d
 1. **Il 28 ricaricato da main**, quello che riconosce `fonte: "sveglia"`
    (`node flussi/28-compito-ufficio/costruisci.mjs --manda`), e acceso.
 2. **Il Pannello con la porta nuova** `/api/ufficio/sveglia` (la PR di ad-mycity del 10/12/2026). Prima risponde 401 o 404.
-3. **Il 28c in prova**: si carica con `--manda`, nasce spento e in prova. Si accende e si guarda per qualche giorno
-   chi sceglierebbe.
-4. **Solo dopo, `MODALITA` = `vero`** nel Config del 28c, oppure `--manda --vero`. Lo stesso vale per la `SVEGLIA`
-   accesa nel 21: prima i passi 1 e 2.
+   Per la prova serve la versione che registra le decisioni di prova, e per il vero quella che manda `guasto_aperto`.
+3. **La settimana di prova: il 28c in prova e il 21 con la sveglia in prova**, tutti e due accesi su n8n.
+
+   ```bash
+   N8N_API_KEY=… node flussi/28c-sveglia-senior/costruisci.mjs --manda --prova          # poi si accende su n8n
+   N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs --manda --sveglia prova  # tiene MODALITA=vero: gli avvisi su Telegram restano
+   ```
+
+   Il 28c porta i lavori della caccia, il 21 i suoi segnali. L'esempio della card passa solo dal 21: un ordine di Pane
+   Quotidiano fermo da due ore sveglierebbe operations. In prova il Pannello risponde chi sveglierebbe e non sveglia
+   nessuno. **Il risultato si guarda** nel riquadro «La sveglia dei senior» della pagina Ufficio del Pannello
+   (`/ufficio`): chi avrebbe svegliato e perché. Le decisioni di prova compaiono lì solo con la versione del Pannello che
+   le registra, in costruzione l'11/12/2026. Con un Pannello più vecchio la prova non lascia traccia (G1 del terzo
+   collaudo).
+4. **Solo dopo la prova, il vero: prima il 28c, poi il 21.**
+
+   ```bash
+   N8N_API_KEY=… node flussi/28c-sveglia-senior/costruisci.mjs --manda --vero
+   N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs --manda --sveglia vera
+   ```
+
+   Il costruttore del 21 rifiuta una `SVEGLIA` che sveglia davvero se il 28c su n8n non è in vero, e si ferma prima di
+   caricare. Il motivo: il 21 non dice a nessuno se una sua sveglia non parte, lo dice il 28c al 99 col guasto aperto.
+   Una SVEGLIA cambiata a mano nel Config su n8n questo controllo non lo passa: va cambiata solo col comando.
 
 `SENIOR` vuoto = il gruppo di prova del Pannello (operations, customer-success, account-negozi, onboarding-negozi,
 crm-lifecycle); «tutti» = tutti i senior; oppure nomi separati da virgola. Un nome che il Pannello non conosce lo fa
@@ -539,7 +568,7 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
 
 **Ricaricare un flusso che gira in vero.** `--manda` aggiorna il flusso su n8n con un PUT che sostituisce tutti i
 nodi, Config compreso. Il 21 e il 28c, con `--manda`, **tengono** la `MODALITA` che il flusso ha su n8n; il 21 tiene
-anche la `SVEGLIA`. La stampano prima di caricare, per esempio «Tengo MODALITA=vero dal flusso vivo «21 · Sentinella
+anche la `SVEGLIA`, che si cambia con `--sveglia <valore>`. La stampano prima di caricare, per esempio «Tengo MODALITA=vero dal flusso vivo «21 · Sentinella
 dei dati» (id …)». `--vero` e `--prova` scritti vincono sempre. Se il flusso vivo c'è ma non dice la sua MODALITA (nodi
 che non si leggono, Config senza MODALITA, una parola che non è «vero» né «prova»), il costruttore **si ferma** prima
 del PUT e chiede `--vero` o `--prova`. Un flusso che su n8n non c'è ancora nasce in prova, come prima.
@@ -569,8 +598,10 @@ prende con l'opzione `tieni` (prove: `test/ricarico-tiene-modalita.test.mjs`).
   bivio «Sveglia accesa?» (`test/21-sentinella-sveglia.test.mjs`).
   **Ricaricarlo non cambia la modalità.** Il 21 gira in vero dalle 17:27 del 10/12/2026. `--manda` tiene la
   `MODALITA` e la `SVEGLIA` che ha su n8n e le stampa: il 21 caricato prima della sveglia non ha `SVEGLIA`, e allora
-  resta spenta. Per cambiare la MODALITA si scrive `--vero` o `--prova`; la SVEGLIA si cambia nel Config su n8n, e i
-  ricarichi dopo la tengono.
+  resta spenta. Per cambiare la MODALITA si scrive `--vero` o `--prova`; per cambiare la SVEGLIA, `--sveglia prova`
+  (o `spenta`, o `vera`), e i ricarichi dopo la tengono. Una SVEGLIA che sveglia davvero si carica solo col 28c in
+  vero su n8n: l'ordine è nella sezione 28c. Se una sveglia partita dal 21 non parte, al 99 lo dice il 28c, col guasto
+  aperto che il Pannello gli manda.
 - **21b · Controllo delle schede prodotto** — dal 9/12/2026 (Nicola: «analizzare ogni singolo prodotto, ogni cosa
   che c'è dentro la scheda, e controllare che tutto combaci»). Ogni mattina alle 7:20 legge in sola lettura prodotti,
   categorie, negozi e varianti, apre ogni foto con una richiesta HEAD (stato, tipo, peso e impronta del file) e

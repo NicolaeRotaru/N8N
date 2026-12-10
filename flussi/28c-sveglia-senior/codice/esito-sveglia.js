@@ -2,7 +2,9 @@
 //
 // Il Pannello (ad-mycity, pannello/src/app/api/ufficio/sveglia/route.ts) risponde:
 //   { ok, prova, scelti: [{ senior, chiave, colore, motivo }], scartati: [{ chiave, senior?, motivo }],
-//     conti: { ultime_24_ore, rossi_24_ore, ultima_ora }, avvisi: [], id?, via?, niente? }
+//     conti: { ultime_24_ore, rossi_24_ore, ultima_ora }, avvisi: [], id?, via?, niente?, guasto_aperto? }
+// guasto_aperto = { da, motivo }: l'ultima sveglia vera non è partita e dopo nessuna è partita (G2 del terzo collaudo,
+// 11/12/2026). Il nome è quello deciso col coordinatore finché lo SPEC non ne scrive un altro.
 // Quasi sempre non c'è niente da dire: chi è stato svegliato si vede nell'ufficio del Pannello, e il lavoro dell'AD
 // torna da lì. Si parla solo quando la porta non funziona.
 //
@@ -13,12 +15,17 @@
 // Questo nodo NON lancia l'errore: lo prepara. Lo lancia «Manda il guasto al 99», dopo. Così questo nodo finisce bene e
 // la memoria che scrive arriva a n8n anche quando il giro finisce in errore.
 // Quando la porta torna a funzionare dopo un guasto detto, Nicola lo sa su Telegram (in prova e in vero, come il guasto).
-// «Torna a funzionare» vuol dire che la porta lo ha DIMOSTRATO (m1 del ricollaudo del 10/12/2026): una sveglia presa
-// (via «ad», oppure un id di una riga scritta nella coda) o una risposta in prova andata a buon fine. Un 200 «niente»
-// (nessuno da svegliare: non ha mandato niente a n8n) non dimostra niente. Col 28 che rifiuta, la porta risponde 502 se
-// la sveglia è ferma dal blocco di un'ora, ma 200 «niente» quando il lavoro in attesa sparisce (alle 22 il giallo tace):
-// prima ogni sera alle 22:07 arrivava un falso «funziona di nuovo», e alle 07:07 il 99 ridiceva lo stesso guasto.
-// Ora un 200 che non dimostra lascia il guasto ricordato e non manda niente.
+// «Torna a funzionare» vuol dire che la porta lo ha DIMOSTRATO (m1 del ricollaudo del 10/12/2026): una sveglia presa da
+// n8n (via «ad») o una risposta in prova andata a buon fine. Non bastano un 200 «niente» (nessuno da svegliare: non ha
+// mandato niente a n8n) né un id con via «incerto» (la riga è scritta, ma n8n non ha detto di averla presa: m6 e m-D del
+// terzo collaudo). Un 200 che non dimostra lascia il guasto ricordato e non manda niente.
+//
+// Il guasto aperto (G2 del terzo collaudo): il 28c chiama senza segnali. Se il 28 rifiuta le sveglie che partono dai rossi
+// del 21 e la caccia non ha niente per i senior di prova (di notte sempre), la porta risponde 200 «niente», e prima il
+// guasto restava muto fino alle 07:07. Ora una risposta con guasto_aperto è un guasto, anche se è un 200: va al 99 una
+// volta sola, anche di notte, e finché il campo c'è non si scrive «funziona di nuovo». Il guasto aperto ha la stessa
+// firma del 502 con cui la porta dice lo stesso rifiuto («la sveglia non è partita: <motivo>»): il 99 non lo ridice
+// quando la porta passa dall'una all'altra risposta.
 
 const statico = $getWorkflowStaticData('global');
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -34,17 +41,27 @@ if (typeof corpo === 'string') {
 // Senza corpo il motivo lo danno l'errore di rete o il codice HTTP, qui sotto.
 if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) corpo = {};
 
-// Un giro riuscito è un 2xx con ok:true. Tutto il resto è un guasto.
+// Un giro riuscito è un 2xx con ok:true e senza un guasto aperto. Tutto il resto è un guasto.
 const funziona = codice >= 200 && codice < 300 && corpo.ok === true;
+const ga = corpo.guasto_aperto;
+const aperto = ga !== undefined && ga !== null && ga !== false;
 let guasto = null;
+let codiceFirma = codice;
+let dalle = '';
 if (!funziona) {
   const rete = j.error !== undefined ? (typeof j.error === 'object' && j.error ? j.error.message || j.error.code : j.error) : '';
   guasto = String(corpo.error || rete || (codice ? `il Pannello ha risposto ${codice}` : 'il Pannello non risponde')).slice(0, 300);
+} else if (aperto) {
+  const motivo = String((ga && typeof ga === 'object' ? ga.motivo : '') ?? '').replace(/^\s*la sveglia non è partita\s*:\s*/i, '').trim();
+  guasto = `la sveglia non è partita: ${motivo || "n8n non ha preso l'ultima sveglia"}`.slice(0, 300);
+  codiceFirma = 502; // come il 502 della porta per lo stesso rifiuto
+  const t = Date.parse(ga && typeof ga === 'object' ? ga.da : '');
+  if (Number.isFinite(t)) dalle = new Date(t).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 const prima = statico.sveglia_guasto || null;
-const firma = guasto ? `${codice}|${guasto.replace(/\S*\d\S*/g, '#')}` : null;
-// Le prove che la sveglia funziona davvero: solo in un 2xx con ok:true.
-const presa = !guasto && (corpo.via === 'ad' || (corpo.id !== undefined && corpo.id !== null && String(corpo.id).trim() !== ''));
+const firma = guasto ? `${codiceFirma}|${guasto.replace(/\S*\d\S*/g, '#')}` : null;
+// Le prove che la sveglia funziona davvero: solo in un 2xx con ok:true e senza guasto aperto.
+const presa = !guasto && corpo.via === 'ad';
 const inProva = !guasto && corpo.prova === true;
 const dimostra = presa || inProva;
 if (guasto) statico.sveglia_guasto = firma;
@@ -54,9 +71,10 @@ else if (dimostra) statico.sveglia_guasto = null;
 if (guasto) {
   const nuovo = firma !== prima;
   return [{ json: {
-    al_99: nuovo, manda: false, esito: nuovo ? 'guasto' : 'guasto già detto', codice, guasto,
-    messaggio: `La sveglia dei senior non riesce: ${guasto}. Riprovo da sola ai minuti 7, 22, 37 e 52 di ogni ora; ` +
-      'te lo ridico solo se il guasto cambia, e ti scrivo quando torna a funzionare.',
+    al_99: nuovo, manda: false, esito: nuovo ? 'guasto' : 'guasto già detto', codice, guasto, aperto: funziona && aperto,
+    messaggio: `La sveglia dei senior non riesce: ${guasto}. ` +
+      (funziona && aperto ? `L'ultima sveglia vera non è partita${dalle ? ` (dalle ${dalle})` : ''} e dopo nessuna è partita: anche i rossi della sentinella non arrivano ai senior. ` : '') +
+      'Riprovo da sola ai minuti 7, 22, 37 e 52 di ogni ora; te lo ridico solo se il guasto cambia, e ti scrivo quando torna a funzionare.',
   } }];
 }
 
@@ -81,7 +99,7 @@ return [{ json: {
   manda: tornata,
   esito: prova ? 'prova' : scelti.length ? 'svegliati' : 'niente',
   // Un guasto detto e non ancora smentito da una sveglia presa o da una prova riuscita.
-  guasto_aperto: statico.sveglia_guasto !== null && statico.sveglia_guasto !== undefined,
+  guasto_ricordato: statico.sveglia_guasto !== null && statico.sveglia_guasto !== undefined,
   prova,
   scelti: scelti.length,
   scartati: scartati.length,

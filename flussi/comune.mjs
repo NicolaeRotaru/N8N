@@ -140,8 +140,27 @@ export function vociDelConfig(w) {
  * Non chiama la rete: riceve l'elenco già letto. Restituisce { valori, righe }: i valori da mettere nel Config e le
  * righe da stampare, così chi carica vede cosa va su n8n.
  */
+/**
+ * Le voci del Config scritte nel comando, per le voci da tenere diverse da MODALITA: `--sveglia prova` scrive SVEGLIA.
+ * Il nome dell'opzione è la voce in minuscolo. Un'opzione senza valore ferma tutto: meglio fermarsi che tenere quella vecchia.
+ */
+export function vociScritte(argv, voci = []) {
+  const scritte = {};
+  for (const k of voci) {
+    if (k === 'MODALITA') continue;
+    const op = `--${k.toLowerCase()}`;
+    const i = argv.indexOf(op);
+    if (i < 0) continue;
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith('--') || !v.trim()) throw new Error(`${op} vuole un valore (per esempio ${op} prova).`);
+    scritte[k] = v.trim();
+  }
+  return scritte;
+}
+
 export function valoriDaTenere(argv, { costruito, elenco, voci = ['MODALITA'] }) {
   const scritto = argv.includes('--vero') ? 'vero' : argv.includes('--prova') ? 'prova' : null;
+  const scritte = vociScritte(argv, voci);
   if (argv.includes('--vero') && argv.includes('--prova')) throw new Error('Hai scritto --vero e --prova insieme: scegline uno.');
   const nuovo = vociDelConfig(costruito);
   if (!nuovo) throw new Error(`«${costruito?.name}» costruito senza Config: non so cosa tenere.`);
@@ -174,7 +193,11 @@ export function valoriDaTenere(argv, { costruito, elenco, voci = ['MODALITA'] })
       }
       continue;
     }
-    if (prima && k in prima) {
+    if (k in scritte) {
+      valori[k] = scritte[k];
+      const allora = prima && k in prima ? String(prima[k] ?? '') : null;
+      righe.push(`${k}=${valori[k]} perché hai scritto --${k.toLowerCase()} ${valori[k]}.${allora !== null && allora !== valori[k] ? ` Il flusso vivo era ${k}=${allora}.` : ''}`);
+    } else if (prima && k in prima) {
       valori[k] = String(prima[k] ?? '');
       righe.push(`Tengo ${k}=${valori[k]} ${dove}.`);
     } else {
@@ -182,7 +205,7 @@ export function valoriDaTenere(argv, { costruito, elenco, voci = ['MODALITA'] })
       righe.push(vivo ? `Il flusso vivo non ha ${k}: resta ${valori[k]}, quella di serie.` : `${k}=${valori[k]}, quella di serie.`);
     }
   }
-  return { valori, righe };
+  return { valori, righe, scritte };
 }
 
 /** Mette i valori nelle voci del Config che ci sono già (stesso nome). Una voce che non c'è è un errore di chi chiama. */
@@ -217,15 +240,21 @@ export async function principaleComune(argv, { nome, costruisci, controlla, conM
   }
   let w = costruisci({ ...pezzi, vero: argv.includes('--vero') });
   let tenuti = null;
+  let scritte = {};
   if (manda && tieni.length) {
-    const { valori, righe } = valoriDaTenere(argv, { costruito: w, elenco: pezzi.elenco, voci: tieni });
-    for (const r of righe) console.log(r);
+    const deciso = valoriDaTenere(argv, { costruito: w, elenco: pezzi.elenco, voci: tieni });
+    for (const r of deciso.righe) console.log(r);
     // Si ricostruisce con la MODALITA decisa, così segue anche quello che il flusso lega a «vero»; poi le altre voci.
-    w = mettiNelConfig(costruisci({ ...pezzi, vero: valori.MODALITA === 'vero' }), valori);
-    tenuti = valori;
+    w = mettiNelConfig(costruisci({ ...pezzi, vero: deciso.valori.MODALITA === 'vero' }), deciso.valori);
+    tenuti = deciso.valori;
+    scritte = deciso.scritte;
+  } else if (tieni.length) {
+    // Senza --manda non c'è un flusso vivo: valgono quelle di serie, più le voci scritte nel comando (per --scrivi).
+    scritte = vociScritte(argv, tieni);
+    if (Object.keys(scritte).length) { mettiNelConfig(w, scritte); tenuti = { ...scritte }; }
   }
   if (valore('--scrivi')) (await import('node:fs')).writeFileSync(valore('--scrivi'), JSON.stringify(w, null, 2));
-  const problemi = controlla(w, { tenuti }).filter((p) => manda || !/credenziale|chat Telegram|99 · Avvisi errori|quale flusso chiamare/.test(p));
+  const problemi = controlla(w, { tenuti, scritte, elenco: manda ? pezzi.elenco : undefined }).filter((p) => manda || !/credenziale|chat Telegram|99 · Avvisi errori|quale flusso chiamare/.test(p));
   if (problemi.length) { console.error(`${nome} non va bene:\n- ` + problemi.join('\n- ')); process.exit(1); }
   console.log(`${nome} costruito: ${w.nodes.length} nodi, controlli a posto.`);
   if (api) {
