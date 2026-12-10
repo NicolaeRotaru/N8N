@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
-import { costruisci, controlla } from '../98-salute-n8n/costruisci.mjs';
+import { costruisci, controlla, credenzialeDa, haChiaveVera, CREDENZIALE_N8N } from '../98-salute-n8n/costruisci.mjs';
 
 const leggi = (n) => readFileSync(new URL(`../98-salute-n8n/codice/${n}`, import.meta.url), 'utf8');
 const ELENCA = leggi('elenca-flussi.js');
@@ -73,4 +73,33 @@ test('il flusso 98: chiamabile dal 17, sola lettura, errori al 99', () => {
   assert.deepEqual(controlla(w), []);
   assert.ok(w.nodes.some((n) => n.type === 'n8n-nodes-base.executeWorkflowTrigger'));
   for (const n of w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest')) assert.equal(n.parameters.method, 'GET');
+});
+
+// ---- dal 10/12/2026: la chiave si trova per nome, e il 25 sa se il 98 ce l'ha ----
+
+test('la credenziale del 98 si trova per nome e tipo; se non c’è, resta il segnaposto', () => {
+  const lista = [
+    { id: 'a', name: 'n8n - Accesso moduli', type: 'httpBasicAuth' },
+    { id: 'b', name: 'n8n - API (lettura)', type: 'httpBasicAuth' },
+    { id: 'c', name: 'n8n - API (lettura)', type: 'httpHeaderAuth' },
+  ];
+  assert.deepEqual(credenzialeDa(lista), { id: 'c', name: 'n8n - API (lettura)' });
+  assert.equal(credenzialeDa(lista.slice(0, 2)), null, 'stesso nome ma tipo sbagliato non vale');
+  assert.equal(credenzialeDa([{ id: 'd', name: 'n8n - api (lettura)', type: 'httpHeaderAuth' }]), null);
+  assert.equal(credenzialeDa([]), null);
+  assert.equal(credenzialeDa(undefined), null);
+  const w = costruisci({ errorWorkflow: 'e', credenzialeN8n: credenzialeDa(lista) });
+  for (const n of w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest')) assert.equal(n.credentials.httpHeaderAuth.id, 'c');
+  assert.equal(haChiaveVera(w), true);
+});
+
+test('il 98 col segnaposto non ha la chiave vera, e nemmeno un flusso senza chiamate', () => {
+  const w = costruisci({ errorWorkflow: 'e' });
+  assert.ok(w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest').every((n) => n.credentials.httpHeaderAuth.id === CREDENZIALE_N8N.id));
+  assert.equal(haChiaveVera(w), false);
+  assert.equal(haChiaveVera({ nodes: [] }), false);
+  assert.equal(haChiaveVera(undefined), false);
+  const senza = structuredClone(costruisci({ errorWorkflow: 'e', credenzialeN8n: { id: 'k', name: 'x' } }));
+  delete senza.nodes.find((n) => n.type === 'n8n-nodes-base.httpRequest').credentials;
+  assert.equal(haChiaveVera(senza), false);
 });

@@ -504,9 +504,13 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   immagini, e la routine di «Chiedi all'AD» oggi non le apre. È una scelta aperta di Nicola.
 - **22 · Sito che risponde** — ogni 5 minuti, la pagina iniziale e `/api/health/ready`. Stati: su ·
   degradato (lavori automatici del sito fermi) · giù (due controlli falliti di fila). Avvisa al cambio.
-- **98 · Salute di n8n** — chiamato dal 17 alle 8:10: flussi accesi, ultimo giro buono, falliti in
-  24 ore; il testo finisce in fondo al messaggio del 17. Vuole la credenziale «n8n - API (lettura)»
-  (Header Auth `X-N8N-API-KEY`, chiave da Settings → n8n API).
+- **98 · Salute di n8n** — flussi accesi, ultimo giro buono, falliti in 24 ore. Dal 10/12/2026 lo chiama
+  il 25 alle 6 e il testo finisce in fondo al piano del mattino (Nicola: «sì, attacca il 98 al flusso dei
+  numeri»); prima lo chiamava il 17 alle 8:10, che è spento. Vuole la credenziale «n8n - API (lettura)»
+  (Header Auth `X-N8N-API-KEY`, chiave da Settings → n8n API): con `--manda` il 98 la trova per nome, e se
+  non c'è si carica col segnaposto e lo dice. Il 25 lo collega solo quando il 98 su n8n ha la chiave vera:
+  creata la credenziale, si ricaricano **prima il 98 e poi il 25**. Senza chiave il piano del mattino parte
+  come prima; col 98 che non risponde lo dice fra le cose non misurate.
 - **23 · Mani del Pannello** — webhook `mycity-mani`: le azioni approvate nel Pannello dell'AD
   (`pannello/src/lib/mani-n8n.ts`) arrivano qui. **Un'azione 🔴 parte solo se firmata da Nicola**,
   controllato nel Pannello e di nuovo qui; la stessa azione una volta sola; oggi l'unico canale
@@ -528,6 +532,8 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   parte coi numeri: calibrazione, radiografia e lettera a Nicola scrivevano nella memoria, e la routine non può.
   I numeri li calcola lo stesso codice del 17 (`17-analisi-marketplace/codice/calcola-numeri.js`), il
   testo lo scrive l'AD tramite «Chiedi all'AD». Se l'AD non risponde arrivano i soli numeri, detto.
+  Alle 6, se il 98 ha la sua chiave, in fondo c'è la salute di n8n. Il 98 si chiama **dopo** l'AD: «Chiedi
+  all'AD» passa al sotto-flusso quello che riceve, e col 98 davanti riceverebbe la salute al posto del lavoro.
   In prova i lavori partono con `non_mandare`: la routine dell'AD non si accende e non si conta.
 
 ```bash
@@ -536,7 +542,7 @@ N8N_API_KEY=… node flussi/21b-controllo-schede/costruisci.mjs --manda  # la ch
 N8N_API_KEY=… node flussi/22-sito-risponde/costruisci.mjs --manda
 N8N_API_KEY=… node flussi/24-radar-web/costruisci.mjs --manda               # trova «Chiedi all'AD» per nome
 N8N_API_KEY=… node flussi/25-numeri-mattino-sera/costruisci.mjs --manda
-N8N_API_KEY=… node flussi/98-salute-n8n/costruisci.mjs --manda        # poi rilancia il 17: trova il 98 per nome
+N8N_API_KEY=… node flussi/98-salute-n8n/costruisci.mjs --manda        # trova la chiave per nome; poi rilancia il 25, che trova il 98
 N8N_API_KEY=… node flussi/23-mani-pannello/costruisci.mjs --manda --segreto <id credenziale>
 ```
 
