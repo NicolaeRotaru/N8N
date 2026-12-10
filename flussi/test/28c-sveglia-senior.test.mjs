@@ -149,6 +149,70 @@ test('lo stesso guasto si dice una volta sola, finché non torna a funzionare; q
   assert.match(String((await giro(w, rotta, statico)).errore), /non si legge/, 'un guasto dopo il ritorno si dice di nuovo');
 });
 
+// m1 del ricollaudo del 10/12/2026. Le 96 risposte VERE della porta in 24 ore col 28 spento e la sveglia in vero (prese
+// dalla rotta del Pannello con database e n8n finti, prova «RICOLLAUDO D2 seq»): dalle 08:07 rifiutata o ferma dal blocco
+// di un'ora (502, stesse parole), dalle 22:07 alle 06:52 «niente» (200: di notte il giallo tace), dalle 07:07 di nuovo 502.
+const ROTTO_24_ORE = JSON.parse(readFileSync(new URL('./fixture/sveglia-28-rifiuta-24-ore.json', import.meta.url), 'utf8'));
+const NIENTE = risposta(200, { ok: true, niente: true, prova: false, scelti: [], scartati: [{ chiave: 't:t-5e02d8', senior: 'customer-success', motivo: 'silenzio di notte: passa solo il rosso' }], conti: { ultime_24_ore: 0, rossi_24_ore: 0, ultima_ora: 0 }, avvisi: [] });
+const PRESA = (extra) => risposta(200, { ok: true, prova: false, scelti: [{ senior: 'operations', chiave: 's:ordini-fermi:ab12', colore: 'rosso', motivo: 'ordini fermi' }], scartati: [], conti: { ultime_24_ore: 1, rossi_24_ore: 1, ultima_ora: 1 }, avvisi: [], ...extra });
+const RIFIUTO = risposta(502, { ok: false, error: 'la sveglia non è partita: n8n ha risposto 404: flusso spento', prova: false, scelti: [], scartati: [], niente: true, riprovo_dopo: '2026-12-10T08:00:00.000Z' });
+
+test('m1 · col 28 che rifiuta per 24 ore (risposte vere della porta): 1 avviso al 99 e nessun falso «funziona di nuovo»', async () => {
+  assert.equal(ROTTO_24_ORE.length, 96, '24 ore, 4 giri all\'ora');
+  // Il conto atteso si fa sul dato grezzo, non col codice che si controlla: 60 risposte 502, 36 risposte 200 «niente».
+  assert.equal(ROTTO_24_ORE.filter((r) => r.statusCode === 502).length, 60);
+  assert.ok(ROTTO_24_ORE.filter((r) => r.statusCode === 200).every((r) => r.body.ok === true && r.body.niente === true && r.body.prova === false && !r.body.id && !r.body.via));
+  const w = costruisci({ ...finti, vero: true });
+  const statico = {};
+  const al99 = [];
+  const telegram = [];
+  for (const [i, r] of ROTTO_24_ORE.entries()) {
+    const g = await giro(w, r, statico);
+    if (g.errore) al99.push(i);
+    telegram.push(...g.messaggi.map((m) => [i, m]));
+  }
+  assert.deepEqual(al99, [0], 'il guasto si dice una volta sola, alle 08:07: non di nuovo alle 07:07 del giorno dopo');
+  assert.deepEqual(telegram, [], 'nessun «funziona di nuovo»: alle 22:07 il 28 era ancora spento');
+  assert.equal((await esito(ROTTO_24_ORE[60], statico)).guasto_aperto, true, 'di notte il guasto resta ricordato');
+});
+
+test('m1 · dopo un guasto vero: un 200 «niente» non chiude il guasto né manda niente; una sveglia presa o una prova riuscita sì', async () => {
+  const w = costruisci({ ...finti, vero: true });
+  // Una sveglia presa da n8n (via «ad», con l'id della riga): «funziona di nuovo», una volta.
+  let statico = {};
+  assert.match(String((await giro(w, RIFIUTO, statico)).errore), /flusso spento/);
+  for (let k = 0; k < 3; k++) {
+    const g = await giro(w, NIENTE, statico);
+    assert.equal(g.errore, null);
+    assert.deepEqual(g.messaggi, [], 'un «niente» non dice che la sveglia funziona');
+  }
+  assert.equal((await giro(w, RIFIUTO, statico)).errore, null, 'lo stesso guasto dopo un «niente» non torna al 99');
+  const torna = await giro(w, PRESA({ via: 'ad', id: 'lav-1' }), statico);
+  assert.equal(torna.messaggi.length, 1);
+  assert.match(torna.messaggi[0], /funziona di nuovo/);
+  assert.match(torna.messaggi[0], /Svegliati: operations/);
+  assert.deepEqual((await giro(w, PRESA({ via: 'ad', id: 'lav-2' }), statico)).messaggi, [], 'dopo il ritorno, zitto');
+  assert.match(String((await giro(w, RIFIUTO, statico)).errore), /flusso spento/, 'un guasto dopo il ritorno si dice di nuovo');
+  // Ognuna delle prove da sola chiude il guasto: via «ad»; un id di una riga scritta (anche «incerto»); una prova riuscita.
+  for (const [perche, r] of [['via ad', PRESA({ via: 'ad' })], ['id scritto', PRESA({ via: 'incerto', id: 'lav-3' })], ['prova riuscita', risposta(200, { ok: true, prova: true, scelti: [], scartati: [] })]]) {
+    statico = {};
+    await giro(w, RIFIUTO, statico);
+    const g = await giro(w, r, statico);
+    assert.equal(g.messaggi.length, 1, perche);
+    assert.match(g.messaggi[0], /funziona di nuovo/, perche);
+  }
+  // Un 200 che non prova niente: senza prova scritta, senza via, senza id. Non chiude, non manda.
+  for (const r of [risposta(200, { ok: true, niente: true }), risposta(200, { ok: true, prova: false }), PRESA({ via: 'incerto', id: '  ' }), PRESA({ via: 'coda' })]) {
+    statico = {};
+    await giro(w, RIFIUTO, statico);
+    const g = await giro(w, r, statico);
+    assert.deepEqual(g.messaggi, [], JSON.stringify(r.body).slice(0, 80));
+    assert.equal((await giro(w, RIFIUTO, statico)).errore, null, `guasto ancora ricordato dopo ${JSON.stringify(r.body).slice(0, 60)}`);
+  }
+  // Senza un guasto prima, un «niente» resta zitto come sempre.
+  assert.deepEqual((await giro(w, NIENTE, {})).messaggi, []);
+});
+
 test('il timeout di Vercel, col codice della richiesta diverso a ogni giro, va al 99 una volta sola', async () => {
   const statico = {};
   const vercel = (id) => risposta(504, `An error occurred with your deployment\n\nFUNCTION_INVOCATION_TIMEOUT\n\n${id}`);

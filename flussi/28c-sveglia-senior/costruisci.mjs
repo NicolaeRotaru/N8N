@@ -90,7 +90,7 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
       '',
       "**Config.** MODALITA: prova (di serie) o vero. SENIOR: vuoto = il gruppo di prova del Pannello; «tutti»; oppure nomi separati da virgola. Ricaricato con `costruisci.mjs --manda` tiene la MODALITA di questo flusso; --vero o --prova la cambiano.",
       '',
-      "**Prova e vero.** In prova il Pannello risponde chi sveglierebbe e non scrive niente. Un guasto della porta va al «99 · Avvisi errori» una volta sola, finché non torna a funzionare; quando torna, Nicola lo sa su Telegram.",
+      "**Prova e vero.** In prova il Pannello risponde chi sveglierebbe e non scrive niente. Un guasto della porta va al «99 · Avvisi errori» una volta sola, finché non torna a funzionare; quando torna, Nicola lo sa su Telegram. Torna solo con una sveglia presa o una prova riuscita: un «niente» non basta.",
       '',
       `**Credenziale.** La stessa del 28: «${NOME_SEGRETO_28}», col valore di N8N_COMPITI_SEGRETO. Il Pannello deve avere la porta /api/ufficio/sveglia (ad-mycity, dal 10/12/2026): prima risponde 401 o 404.`,
       '',

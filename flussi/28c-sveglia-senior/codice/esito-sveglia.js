@@ -13,6 +13,12 @@
 // Questo nodo NON lancia l'errore: lo prepara. Lo lancia «Manda il guasto al 99», dopo. Così questo nodo finisce bene e
 // la memoria che scrive arriva a n8n anche quando il giro finisce in errore.
 // Quando la porta torna a funzionare dopo un guasto detto, Nicola lo sa su Telegram (in prova e in vero, come il guasto).
+// «Torna a funzionare» vuol dire che la porta lo ha DIMOSTRATO (m1 del ricollaudo del 10/12/2026): una sveglia presa
+// (via «ad», oppure un id di una riga scritta nella coda) o una risposta in prova andata a buon fine. Un 200 «niente»
+// (nessuno da svegliare: non ha mandato niente a n8n) non dimostra niente. Col 28 che rifiuta, la porta risponde 502 se
+// la sveglia è ferma dal blocco di un'ora, ma 200 «niente» quando il lavoro in attesa sparisce (alle 22 il giallo tace):
+// prima ogni sera alle 22:07 arrivava un falso «funziona di nuovo», e alle 07:07 il 99 ridiceva lo stesso guasto.
+// Ora un 200 che non dimostra lascia il guasto ricordato e non manda niente.
 
 const statico = $getWorkflowStaticData('global');
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -37,7 +43,13 @@ if (!funziona) {
 }
 const prima = statico.sveglia_guasto || null;
 const firma = guasto ? `${codice}|${guasto.replace(/\S*\d\S*/g, '#')}` : null;
-statico.sveglia_guasto = firma;
+// Le prove che la sveglia funziona davvero: solo in un 2xx con ok:true.
+const presa = !guasto && (corpo.via === 'ad' || (corpo.id !== undefined && corpo.id !== null && String(corpo.id).trim() !== ''));
+const inProva = !guasto && corpo.prova === true;
+const dimostra = presa || inProva;
+if (guasto) statico.sveglia_guasto = firma;
+else if (dimostra) statico.sveglia_guasto = null;
+// Altrimenti (un 200 «niente») il guasto ricordato resta com'era: non si chiude e non si ridice.
 
 if (guasto) {
   const nuovo = firma !== prima;
@@ -63,11 +75,13 @@ const riassunto = [
   scartati.length ? `Scartati ${scartati.length}: ${perMotivo.join(', ')}.` : '',
 ].filter(Boolean).join(' ');
 
-const tornata = prima !== null;
+const tornata = prima !== null && dimostra;
 return [{ json: {
   al_99: false,
   manda: tornata,
   esito: prova ? 'prova' : scelti.length ? 'svegliati' : 'niente',
+  // Un guasto detto e non ancora smentito da una sveglia presa o da una prova riuscita.
+  guasto_aperto: statico.sveglia_guasto !== null && statico.sveglia_guasto !== undefined,
   prova,
   scelti: scelti.length,
   scartati: scartati.length,

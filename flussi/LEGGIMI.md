@@ -353,7 +353,10 @@ qualcuno va svegliato scrive **un** compito «sveglia» e lo manda al 28 con `fo
 90b, l'AD affida il lavoro ai senior con Task. Il flusso legge la risposta e riassume chi è stato scelto e perché gli
 altri no. Un guasto della porta (risponde 4xx o 5xx, non risponde, risponde una pagina o un corpo che non si legge)
 va al «99 · Avvisi errori» **una volta sola**: lo stesso guasto non si ridice finché non torna a funzionare, e quando
-torna Nicola lo sa su Telegram. La memoria del guasto la scrive un nodo che finisce bene; il giro lo ferma il nodo
+torna Nicola lo sa su Telegram. «Torna» vuol dire che la porta lo dimostra: una sveglia presa (`via: "ad"`, o l'id di una
+riga scritta) oppure una risposta in prova riuscita. Un 200 «niente» (nessuno da svegliare) non lo dimostra: il guasto
+resta ricordato e non si scrive niente. Prima, col 28 spento, ogni sera alle 22:07 arrivava un falso «funziona di
+nuovo» e alle 07:07 il 99 ridiceva il guasto (`test/fixture/sveglia-28-rifiuta-24-ore.json`, 24 ore di risposte vere). La memoria del guasto la scrive un nodo che finisce bene; il giro lo ferma il nodo
 dopo, «Manda il guasto al 99».
 
 **Quanto costa.** Il flusso costa zero: niente IA, e in prova il Pannello risponde soltanto. Ogni risveglio (un senior
