@@ -75,7 +75,7 @@ export function costruisci({ errorWorkflow, credenzialeN8n } = {}) {
       '',
       "**Cosa fa.** Elenca i flussi accesi; per ciascuno l'ultimo giro buono e i giri falliti nelle ultime 24 ore. Lo chiama il 25 alle 6: il testo finisce in fondo al piano del mattino.",
       '',
-      '**Per accenderlo.** Crea in n8n una chiave (Settings → n8n API) e mettila nella credenziale «n8n - API (lettura)», tipo Header Auth, nome X-N8N-API-KEY. Poi ricarica il 98 e il 25 dal deposito: il 25 lo chiama solo quando il 98 ha la chiave vera.',
+      '**Per accenderlo.** Crea in n8n una chiave (Settings → n8n API) e mettila nella credenziale «n8n - API (lettura)», tipo Header Auth, nome X-N8N-API-KEY. Poi ricarica il 98 e il 25 dal deposito, il 25 con --vero: il 25 lo chiama solo quando il 98 ha la chiave vera.',
       '',
       '**Generato** da `N8N/flussi/98-salute-n8n/costruisci.mjs`.',
     ].join('\n') } });

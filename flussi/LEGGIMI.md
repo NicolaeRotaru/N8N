@@ -509,7 +509,7 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   numeri»); prima lo chiamava il 17 alle 8:10, che è spento. Vuole la credenziale «n8n - API (lettura)»
   (Header Auth `X-N8N-API-KEY`, chiave da Settings → n8n API): con `--manda` il 98 la trova per nome, e se
   non c'è si carica col segnaposto e lo dice. Il 25 lo collega solo quando il 98 su n8n ha la chiave vera:
-  creata la credenziale, si ricaricano **prima il 98 e poi il 25**. Senza chiave il piano del mattino parte
+  creata la credenziale, si ricaricano **prima il 98 e poi il 25**, il 25 con `--vero`. Senza chiave il piano del mattino parte
   come prima; col 98 che non risponde lo dice fra le cose non misurate.
 - **23 · Mani del Pannello** — webhook `mycity-mani`: le azioni approvate nel Pannello dell'AD
   (`pannello/src/lib/mani-n8n.ts`) arrivano qui. **Un'azione 🔴 parte solo se firmata da Nicola**,
@@ -537,12 +537,13 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   In prova i lavori partono con `non_mandare`: la routine dell'AD non si accende e non si conta.
 
 ```bash
-N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs --manda   # la chiave del database la prende dal 17
+# 21, 22, 24 e 25 sono in vero dal 10/12/2026: ricaricati senza --vero tornano in prova e smettono di mandare.
+N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs --manda --vero   # la chiave del database la prende dal 17
 N8N_API_KEY=… node flussi/21b-controllo-schede/costruisci.mjs --manda  # la chiave del database la prende dal 17
-N8N_API_KEY=… node flussi/22-sito-risponde/costruisci.mjs --manda
-N8N_API_KEY=… node flussi/24-radar-web/costruisci.mjs --manda               # trova «Chiedi all'AD» per nome
-N8N_API_KEY=… node flussi/25-numeri-mattino-sera/costruisci.mjs --manda
-N8N_API_KEY=… node flussi/98-salute-n8n/costruisci.mjs --manda        # trova la chiave per nome; poi rilancia il 25, che trova il 98
+N8N_API_KEY=… node flussi/22-sito-risponde/costruisci.mjs --manda --vero
+N8N_API_KEY=… node flussi/24-radar-web/costruisci.mjs --manda --vero        # trova «Chiedi all'AD» per nome
+N8N_API_KEY=… node flussi/25-numeri-mattino-sera/costruisci.mjs --manda --vero
+N8N_API_KEY=… node flussi/98-salute-n8n/costruisci.mjs --manda        # trova la chiave per nome; poi rilancia il 25 (con --vero), che trova il 98
 N8N_API_KEY=… node flussi/23-mani-pannello/costruisci.mjs --manda --segreto <id credenziale>
 ```
 

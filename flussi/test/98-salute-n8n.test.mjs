@@ -68,7 +68,7 @@ test('se n8n non si legge lo dice', async () => {
   assert.match(r.testo, /Non riesco a leggere n8n \(risposta 401\)/);
 });
 
-test('il flusso 98: chiamabile dal 17, sola lettura, errori al 99', () => {
+test('il flusso 98: chiamabile da un altro flusso (il 25), sola lettura, errori al 99', () => {
   const w = costruisci({ errorWorkflow: 'e' });
   assert.deepEqual(controlla(w), []);
   assert.ok(w.nodes.some((n) => n.type === 'n8n-nodes-base.executeWorkflowTrigger'));
@@ -99,6 +99,7 @@ test('il 98 col segnaposto non ha la chiave vera, e nemmeno un flusso senza chia
   assert.equal(haChiaveVera(w), false);
   assert.equal(haChiaveVera({ nodes: [] }), false);
   assert.equal(haChiaveVera(undefined), false);
+  assert.equal(haChiaveVera(costruisci({ errorWorkflow: 'e', credenzialeN8n: { id: 'DA_IMPOSTARE', name: 'x' } })), false);
   const senza = structuredClone(costruisci({ errorWorkflow: 'e', credenzialeN8n: { id: 'k', name: 'x' } }));
   delete senza.nodes.find((n) => n.type === 'n8n-nodes-base.httpRequest').credentials;
   assert.equal(haChiaveVera(senza), false);

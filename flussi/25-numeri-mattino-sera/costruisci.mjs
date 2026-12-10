@@ -92,8 +92,9 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chied
   if (salute) {
     nodi.push({ id: randomUUID(), name: E_MATTINO, type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(i, -1),
       parameters: condizione("={{ $('Prepara il lavoro').first().json.dati.momento === 'mattino' }}") });
+    // alwaysOutputData: se il 98 rendesse zero elementi, il messaggio partirebbe lo stesso (e direbbe che il 98 non ha risposto).
     nodi.push({ id: randomUUID(), name: SALUTE_N8N, type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.3, position: pos(i++, -2),
-      onError: 'continueRegularOutput',
+      onError: 'continueRegularOutput', alwaysOutputData: true,
       parameters: { source: 'database', workflowId: { __rl: true, mode: 'id', value: salute, cachedResultName: NOME_98 },
         workflowInputs: { mappingMode: 'defineBelow', value: {}, matchingColumns: [], schema: [], attemptToConvertTypes: false, convertFieldsToString: true },
         mode: 'once', options: { waitForSubWorkflow: true } } });
