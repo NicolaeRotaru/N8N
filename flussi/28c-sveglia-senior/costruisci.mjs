@@ -12,14 +12,17 @@
 // I minuti 7/22/37/52 e non 0/15/30/45: non cade insieme al 21 e agli orfani del 28b, che girano ogni 15 minuti.
 // Niente IA qui dentro: il flusso costa zero; ogni risveglio costa i token dell'AD e del senior (~175 mila).
 //
-// Uso: N8N_API_KEY=… node flussi/28c-sveglia-senior/costruisci.mjs [--manda] [--vero] [--segreto <id>] [--scrivi <path>]
+// Uso: N8N_API_KEY=… node flussi/28c-sveglia-senior/costruisci.mjs [--manda] [--vero|--prova] [--segreto <id>] [--scrivi <path>]
 // Con --manda il flusso si carica SPENTO. Nasce in MODALITA prova: il Pannello risponde chi sveglierebbe e non scrive niente.
+// Ricaricato con --manda, senza --vero né --prova, TIENE la MODALITA del flusso vivo su n8n e lo stampa: il giorno che
+// sarà in vero, un ricarico non lo rimette in prova di nascosto (D1 del collaudo del 10/12/2026, comune.mjs,
+// valoriDaTenere). Se il flusso vivo non dice la sua MODALITA si ferma prima di caricare. --vero e --prova vincono sempre.
 
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { nodoConfig, condizione, nodoTelegram, impostazioni, controllaBase, pezziDaN8n } from '../comune.mjs';
+import { nodoConfig, condizione, nodoTelegram, impostazioni, controllaBase, pezziDaN8n, valoriDaTenere, mettiNelConfig } from '../comune.mjs';
 import { NOMI, trovaFlusso } from '../nomi.mjs';
 import { NOME_28, NOME_SEGRETO_28, PANNELLO_URL } from '../28-compito-ufficio/costruisci.mjs';
 
@@ -85,7 +88,7 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
       '',
       `**Cosa fa.** Ai minuti 7, 22, 37 e 52 di ogni ora chiede al Pannello se c'è un senior da svegliare. Chi svegliare lo decide il Pannello (lavori trovati gialli o rossi che nessuno ha preso, passaggi fermi, promesse scadute, i segnali del 21), con i suoi tetti: niente gialli di notte, al massimo 2 risvegli all'ora e 3 al giorno, più 4 rossi. Se qualcuno va svegliato, il compito passa dal «${NOME_28}».`,
       '',
-      "**Config.** MODALITA: prova (di serie) o vero. SENIOR: vuoto = il gruppo di prova del Pannello; «tutti»; oppure nomi separati da virgola.",
+      "**Config.** MODALITA: prova (di serie) o vero. SENIOR: vuoto = il gruppo di prova del Pannello; «tutti»; oppure nomi separati da virgola. Ricaricato con `costruisci.mjs --manda` tiene la MODALITA di questo flusso; --vero o --prova la cambiano.",
       '',
       "**Prova e vero.** In prova il Pannello risponde chi sveglierebbe e non scrive niente. Un guasto della porta va al «99 · Avvisi errori» una volta sola, finché non torna a funzionare; quando torna, Nicola lo sa su Telegram.",
       '',
@@ -133,6 +136,7 @@ export function controlla(w) {
 
 async function principale(argv) {
   const valore = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
+  if (argv.includes('--vero') && argv.includes('--prova')) throw new Error('Hai scritto --vero e --prova insieme: scegline uno.');
   let pezzi = { segreto: valore('--segreto') };
   let api = null;
   if (argv.includes('--manda')) {
@@ -143,7 +147,13 @@ async function principale(argv) {
     if (!pezzi.segreto && !del28) throw new Error(`Non trovo la credenziale «${NOME_SEGRETO_28}» nel «${NOME_28}»: passa --segreto <id>.`);
     pezzi = { ...pezzi, ...p, segreto: pezzi.segreto || del28 };
   }
-  const w = costruisci({ ...pezzi, vero: argv.includes('--vero') });
+  let w = costruisci({ ...pezzi, vero: argv.includes('--vero') });
+  if (api) {
+    // La MODALITA del flusso vivo si tiene: stesso elenco e stesso nome con cui creaOAggiorna trova l'id.
+    const { valori, righe } = valoriDaTenere(argv, { costruito: w, elenco: pezzi.elenco, voci: ['MODALITA'] });
+    for (const r of righe) console.log(r);
+    w = mettiNelConfig(costruisci({ ...pezzi, vero: valori.MODALITA === 'vero' }), valori);
+  }
   if (valore('--scrivi')) (await import('node:fs')).writeFileSync(valore('--scrivi'), JSON.stringify(w, null, 2));
   const problemi = controlla(w).filter((x) => api || !/credenziale|chat Telegram|99 · Avvisi errori/.test(x));
   if (problemi.length) { console.error('Il 28c non va bene:\n- ' + problemi.join('\n- ')); process.exit(1); }

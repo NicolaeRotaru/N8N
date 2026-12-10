@@ -12,12 +12,17 @@
 // MODALITA «prova» (di serie): calcola e ricorda, ma non manda niente. Si passa a «vero» nel Config
 // o costruendo con --vero.
 //
-// SVEGLIA (dal 10/12/2026, di serie «spenta»): con «prova» o «vera», dopo la valutazione le sentinelle accese vanno
-// anche alla porta della sveglia dei senior del Pannello (POST /api/ufficio/sveglia), che decide se svegliare il
-// senior di quel problema. È un ramo a parte: un suo guasto non ferma il flusso e non cambia l'avviso a Nicola.
-// Con «spenta» (o un valore storto) il ramo si ferma al primo bivio e il 21 fa esattamente quello che faceva prima.
+// SVEGLIA (dal 10/12/2026, di serie «spenta»): accesa, dopo la valutazione le sentinelle accese vanno anche alla porta
+// della sveglia dei senior del Pannello (POST /api/ufficio/sveglia), che decide se svegliare il senior di quel problema.
+// «prova» chiede al Pannello chi sveglierebbe senza svegliare nessuno; accesa, vera, vero, sì, si, on, true (senza badare
+// alle maiuscole) sveglia davvero. Ogni altro valore è spenta: il ramo si ferma al primo bivio e il 21 fa esattamente
+// quello che faceva prima. È un ramo a parte: un suo guasto non ferma il flusso e non cambia l'avviso a Nicola.
 //
-// Uso: N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs [--manda] [--vero] [--marketplace <id>] [--segreto <id>] [--scrivi <path>]
+// RICARICARE (D1 del collaudo del 10/12/2026): il 21 gira in vero dalle 17:27 del 10/12. Con --manda, senza --vero né
+// --prova, il costruttore TIENE la MODALITA e la SVEGLIA del flusso vivo su n8n e lo stampa («Tengo MODALITA=vero dal
+// flusso vivo…»). Se il flusso vivo non dice la sua MODALITA si ferma prima di caricare. --vero e --prova vincono sempre.
+//
+// Uso: N8N_API_KEY=… node flussi/21-sentinella-dati/costruisci.mjs [--manda] [--vero|--prova] [--marketplace <id>] [--segreto <id>] [--scrivi <path>]
 
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -31,8 +36,13 @@ export const NOME_21 = '21 · Sentinella dei dati';
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (f) => readFileSync(join(QUI, 'codice', f), 'utf8');
 
-// Il ramo della sveglia dei senior (10/12/2026). SVEGLIA: spenta (di serie) | prova | vera; un valore storto vale spenta.
+// Il ramo della sveglia dei senior (10/12/2026). SVEGLIA: spenta (di serie) | prova | accesa; un valore storto vale spenta.
 export const SVEGLIA_DI_SERIE = 'spenta';
+// Le parole che accendono la sveglia DAVVERO, senza badare a maiuscole e spazi (M7 del collaudo: «vero», la parola di
+// MODALITA, valeva spenta senza dirlo). La stessa lista è in codice/sveglia-segnali.js: una prova le tiene uguali.
+export const SVEGLIA_ACCENDONO = ['accesa', 'vera', 'vero', 'sì', 'si', 'on', 'true'];
+// Le voci del Config che, ricaricando con --manda, si tengono dal flusso vivo (comune.mjs, valoriDaTenere).
+export const TIENI_21 = ['MODALITA', 'SVEGLIA'];
 export const PORTA_SVEGLIA = '/api/ufficio/sveglia';
 export const SVEGLIA_ACCESA = 'Sveglia accesa?';
 export const SVEGLIA_PREPARA = 'Sveglia: prepara i segnali';
@@ -75,8 +85,9 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, segre
       ['NEGOZI_IN_ATTESA', 'c0b240c0-2a86-4218-9d0f-5154f08ff929:2026-11-30'],
       ['ORE_PAYOUT', 24], ['ORE_CARRELLO', 4], ['ORE_ORDINE_FERMO', 2], ['GIORNI_NEGOZIO_FERMO', 14],
       ['CALO_SOGLIA', 0.7], ['CALO_MEDIA_MINIMA', 3], ['GIORNI_MARKETPLACE_FERMO', '3,7,14,30'],
-      // La sveglia dei senior (10/12/2026): spenta | prova | vera. Con «prova» il Pannello risponde chi sveglierebbe
-      // e non scrive niente; con «vera» sveglia davvero. Indipendente da MODALITA, che vale solo per Telegram.
+      // La sveglia dei senior (10/12/2026). «prova»: il Pannello risponde chi sveglierebbe e non scrive niente.
+      // Accesa, vera, vero, sì, si, on, true: sveglia davvero. Ogni altro valore (anche vuoto) è spenta.
+      // Indipendente da MODALITA, che vale solo per Telegram.
       ['SVEGLIA', SVEGLIA_DI_SERIE],
       ['PANNELLO_URL', PANNELLO_URL],
     ], pos(1)),
@@ -105,7 +116,7 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, segre
   const c = i - 2; // la colonna di «Avviso da mandare?»
   nodi.push(
     { id: randomUUID(), name: SVEGLIA_ACCESA, type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(c, 1),
-      parameters: condizione("={{ ['prova', 'vera'].includes(String($('Config').first().json.SVEGLIA || '').trim().toLowerCase()) }}") },
+      parameters: condizione(`={{ ${JSON.stringify(['prova', ...SVEGLIA_ACCENDONO])}.includes(String($('Config').first().json.SVEGLIA || '').trim().toLowerCase()) }}`) },
     { id: randomUUID(), name: SVEGLIA_PREPARA, type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(c + 1, 1),
       parameters: { jsCode: codice('sveglia-segnali.js') } },
     { id: randomUUID(), name: SVEGLIA_CHIAMA, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(c + 2, 1),
@@ -123,8 +134,8 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, segre
   vai(SVEGLIA_ACCESA, SVEGLIA_PREPARA);
   vai(SVEGLIA_PREPARA, SVEGLIA_CHIAMA);
   vai(SVEGLIA_CHIAMA, SVEGLIA_ESITO);
-  nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -620],
-    parameters: { width: 760, height: 440, content: [
+  nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -660],
+    parameters: { width: 760, height: 480, content: [
       '## 21 · Sentinella dei dati',
       '',
       "**Cosa fa.** Ogni 15 minuti legge il database di MyCity (solo lettura) e guarda ordini fermi da più di 2 ore, payout fermi, consegne oltre lo slot, carrelli da recuperare, recensioni basse, negozi fermi, calo ordini, marketplace fermo. Le soglie sono quelle dell'AD (cervello/sentinella-dati.mjs).",
@@ -133,7 +144,9 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, segre
       '',
       '**Regole.** Nessuna IA, nessuna scrittura sul database. Una tabella che non si legge è «non misurato», mai zero.',
       '',
-      "**Sveglia dei senior.** SVEGLIA nel Config: spenta (di serie), prova o vera. Accesa, le sentinelle accese vanno anche al Pannello, che decide se svegliare il senior di quel problema. Un giro cieco non sveglia nessuno; un guasto del Pannello non ferma il flusso e non cambia l'avviso.",
+      `**Sveglia dei senior.** SVEGLIA nel Config. Accendono davvero: ${SVEGLIA_ACCENDONO.join(', ')} (maiuscole o no). «prova» chiede al Pannello chi sveglierebbe, senza svegliare nessuno. Ogni altro valore, anche vuoto, è spenta (di serie). Accesa, le sentinelle accese vanno anche al Pannello, che decide se svegliare il senior di quel problema. Un giro cieco non sveglia nessuno; un guasto del Pannello non ferma il flusso e non cambia l'avviso.`,
+      '',
+      "**Ricaricare.** `costruisci.mjs --manda` tiene MODALITA e SVEGLIA di questo flusso; --vero o --prova scritti cambiano MODALITA.",
       '',
       '**Generato** da `N8N/flussi/21-sentinella-dati/costruisci.mjs`: le modifiche vanno fatte lì.',
     ].join('\n') } });
@@ -141,7 +154,8 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, segre
   return { name: NOME_21, nodes: nodi, connections: collega, settings: impostazioni(errorWorkflow) };
 }
 
-export function controlla(w) {
+/** `tenuti`: i valori presi dal flusso vivo con --manda (comune.mjs, valoriDaTenere); senza, valgono quelli di serie. */
+export function controlla(w, { tenuti } = {}) {
   // L'unica scrittura ammessa è la chiamata alla porta della sveglia, mai sul database del marketplace.
   const problemi = controllaBase(w, { scrittureAmmesse: [SVEGLIA_CHIAMA] });
   const n = w.nodes.find((x) => x.name === SVEGLIA_CHIAMA);
@@ -153,7 +167,10 @@ export function controlla(w) {
   const risposta = n.parameters.options?.response?.response || {};
   if (risposta.fullResponse !== true || risposta.neverError !== true || n.onError !== 'continueRegularOutput') problemi.push(`un guasto di «${SVEGLIA_CHIAMA}» può fermare il flusso`);
   const cfg = w.nodes.find((x) => x.name === 'Config')?.parameters?.assignments?.assignments || [];
-  if (cfg.find((a) => a.name === 'SVEGLIA')?.value !== SVEGLIA_DI_SERIE) problemi.push(`SVEGLIA non nasce «${SVEGLIA_DI_SERIE}»`);
+  const sveglia = cfg.find((a) => a.name === 'SVEGLIA')?.value;
+  if (tenuti?.SVEGLIA === undefined && sveglia !== SVEGLIA_DI_SERIE) problemi.push(`SVEGLIA non nasce «${SVEGLIA_DI_SERIE}»`);
+  if (tenuti?.SVEGLIA !== undefined && sveglia !== tenuti.SVEGLIA) problemi.push(`SVEGLIA non è quella del flusso vivo («${tenuti.SVEGLIA}»)`);
+  if (tenuti?.MODALITA !== undefined && cfg.find((a) => a.name === 'MODALITA')?.value !== tenuti.MODALITA) problemi.push(`MODALITA non è quella decisa («${tenuti.MODALITA}»)`);
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(String(cfg.find((a) => a.name === 'PANNELLO_URL')?.value || ''))) problemi.push('PANNELLO_URL non è un indirizzo https senza percorso');
   return problemi;
 }
@@ -162,7 +179,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const argv = process.argv.slice(2);
   const i = argv.indexOf('--segreto');
   const segreto = i >= 0 ? argv[i + 1] : undefined;
-  // --segreto <id> vince sulla credenziale trovata nel 28.
-  principaleComune(argv, { nome: '21', costruisci: (p) => costruisci({ ...p, ...(segreto ? { segreto } : {}) }), controlla, conMarketplace: true, famiglia: '2x marketplace' })
+  // --segreto <id> vince sulla credenziale trovata nel 28. Con --manda si tengono MODALITA e SVEGLIA del flusso vivo (D1).
+  principaleComune(argv, { nome: '21', costruisci: (p) => costruisci({ ...p, ...(segreto ? { segreto } : {}) }), controlla, conMarketplace: true, famiglia: '2x marketplace', tieni: TIENI_21 })
     .catch((e) => { console.error(e.message); process.exit(1); });
 }

@@ -2,7 +2,8 @@
 // n8n (test/percorri-flusso.mjs) a partire dall'uscita vera di «Valuta le sentinelle», calcolata su dati finti.
 // Le regole che si provano:
 //   · SVEGLIA spenta (di serie, vuota o storta): il 21 fa esattamente quello che faceva prima, e la porta non si chiama;
-//   · SVEGLIA prova/vera: una chiamata alla porta, col corpo nelle misure dello SPEC, DOPO l'avviso a Nicola;
+//   · SVEGLIA prova, o accesa (accesa, vera, vero, sì, si, on, true): una chiamata alla porta, col corpo nelle misure
+//     dello SPEC, DOPO l'avviso a Nicola; «vero», la parola di MODALITA, accende come «vera» (M7 del collaudo);
 //   · giro cieco: nessuna chiamata;
 //   · un guasto della porta non ferma il flusso e non cambia l'avviso.
 
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
 import { percorri } from './percorri-flusso.mjs';
-import { costruisci, controlla, RAMO_SVEGLIA, SVEGLIA_ACCESA, SVEGLIA_PREPARA, SVEGLIA_CHIAMA, SVEGLIA_ESITO } from '../21-sentinella-dati/costruisci.mjs';
+import { costruisci, controlla, RAMO_SVEGLIA, SVEGLIA_ACCESA, SVEGLIA_PREPARA, SVEGLIA_CHIAMA, SVEGLIA_ESITO, SVEGLIA_ACCENDONO } from '../21-sentinella-dati/costruisci.mjs';
 import { NOME_28, NOME_SEGRETO_28, PANNELLO_URL } from '../28-compito-ufficio/costruisci.mjs';
 
 const leggi = (f) => readFileSync(new URL(`../21-sentinella-dati/codice/${f}`, import.meta.url), 'utf8');
@@ -69,7 +70,7 @@ test('SVEGLIA nasce spenta, e spenta (o vuota, o storta) il 21 fa esattamente qu
   // Lo stesso percorso: il ramo si ferma al bivio, la porta non si chiama, l'avviso parte uguale.
   const prima = await dal21(senzaRamo(w), config(), uscita);
   assert.deepEqual(prima.eseguiti, ['Avviso da mandare?', 'Avvisa Nicola']);
-  for (const SVEGLIA of ['spenta', undefined, null, '', '  ', 'SPENTA', 'vero', 'accesa', 'si', 'true', 1]) {
+  for (const SVEGLIA of ['spenta', undefined, null, '', '  ', 'SPENTA', 'spento', 'no', 'off', 'false', 'veri', 'vero!', 1]) {
     const r = await dal21(w, config({ SVEGLIA }), uscita);
     assert.deepEqual(r.chiamate, [], `SVEGLIA ${JSON.stringify(SVEGLIA)}`);
     assert.deepEqual(r.eseguiti, [...prima.eseguiti, SVEGLIA_ACCESA], `SVEGLIA ${JSON.stringify(SVEGLIA)}`);
@@ -106,6 +107,37 @@ test('SVEGLIA prova o vera: dopo l\'avviso, una chiamata alla porta con le senti
   assert.deepEqual(w.nodes.find((n) => n.name === SVEGLIA_CHIAMA).credentials.httpHeaderAuth, { id: 'cred28', name: NOME_SEGRETO_28 });
 });
 
+test('M7: SVEGLIA accende con accesa, vera, vero, sì, si, on, true (maiuscole o no); «prova» resta prova; il resto è spenta', async () => {
+  // La lista attesa è scritta qui a mano, non presa dal codice che si controlla.
+  assert.deepEqual(SVEGLIA_ACCENDONO, ['accesa', 'vera', 'vero', 'sì', 'si', 'on', 'true']);
+  const w = costruisci(finti);
+  const uscita = await valuta(config());
+  // Il flusso intero: il bivio e il codice devono dire la stessa cosa, altrimenti il giro si ferma a metà senza chiamare.
+  const accese = ['vero', 'VERO', ' Vero ', 'vera', 'Vera', 'accesa', 'ACCESA', 'sì', 'Sì', 'SÌ', 'si', 'SI', 'on', 'ON', 'true', 'True', true];
+  for (const SVEGLIA of accese) {
+    const r = await dal21(w, config({ SVEGLIA }), uscita, () => OK);
+    assert.equal(r.chiamate.length, 1, `SVEGLIA ${JSON.stringify(SVEGLIA)} deve svegliare davvero`);
+    assert.equal(r.chiamate[0].corpo.prova, false, `SVEGLIA ${JSON.stringify(SVEGLIA)}: prova:false`);
+    assert.deepEqual(r.messaggi, [uscita.messaggio]);
+  }
+  for (const SVEGLIA of ['prova', 'PROVA', ' Prova ']) {
+    const r = await dal21(w, config({ SVEGLIA }), uscita, () => OK);
+    assert.equal(r.chiamate.length, 1, `SVEGLIA ${JSON.stringify(SVEGLIA)}`);
+    assert.equal(r.chiamate[0].corpo.prova, true, `SVEGLIA ${JSON.stringify(SVEGLIA)}: resta una prova`);
+  }
+  for (const SVEGLIA of ['spenta', 'spento', '', '   ', null, undefined, 'no', 'off', 'false', '0', 1, 0, false, 'acceso', 'veri', 'vero!', 'sii', 'o n', 'provaa', 'vero vero']) {
+    const r = await dal21(w, config({ SVEGLIA }), uscita, () => OK);
+    assert.deepEqual(r.chiamate, [], `SVEGLIA ${JSON.stringify(SVEGLIA)} è spenta`);
+    assert.equal(r.eseguiti.at(-1), SVEGLIA_ACCESA, `SVEGLIA ${JSON.stringify(SVEGLIA)}: si ferma al bivio`);
+  }
+  // Il codice da solo, senza il bivio davanti: stessa risposta.
+  const s1 = { id: 'carrelli', colore: '🟡', firma: 'carrelli:1', titolo: 't' };
+  for (const SVEGLIA of accese) assert.equal((await segnaliDa([s1], SVEGLIA))[0]?.json?.corpo?.prova, false, `codice, SVEGLIA ${JSON.stringify(SVEGLIA)}`);
+  // La nota del flusso dice quali valori accendono.
+  const nota = w.nodes.find((n) => n.name === 'Nota · Leggimi').parameters.content;
+  for (const parola of ['accesa', 'vera', 'vero', 'sì', 'si', 'on', 'true']) assert.match(nota, new RegExp(`[ :,]${parola}[,( ]`), `la nota nomina «${parola}»`);
+});
+
 test('le misure della porta: al massimo 20 segnali (prima i rossi), titolo e firma tagliati, i segnali storti scartati', async () => {
   const s = (i, colore = '🟡', extra = {}) => ({ id: `segnale-${i}`, colore, firma: `segnale-${i}:1`, titolo: `titolo ${i}`, cosa_fare: 'fai', ...extra });
   const tanti = [...Array.from({ length: 22 }, (_, i) => s(i)), s(22, '🔴'), s(23, '🔴'), s(24, '🟢')];
@@ -130,7 +162,7 @@ test('le misure della porta: al massimo 20 segnali (prima i rossi), titolo e fir
   assert.deepEqual(c3.segnali, [{ id: 'segnale-6', colore: 'verde', firma: 'segnale-6:1', titolo: 'titolo 6' }]);
   assert.deepEqual(await segnaliDa([s(1, '🟣')]), [], 'nessun segnale buono: nessuna chiamata');
   // E il codice da solo non chiama con SVEGLIA spenta, anche se il bivio prima sbagliasse.
-  for (const SVEGLIA of ['spenta', '', 'vero', null, 'accesa']) assert.deepEqual(await segnaliDa([s(1)], SVEGLIA), [], `SVEGLIA ${JSON.stringify(SVEGLIA)}`);
+  for (const SVEGLIA of ['spenta', '', 'no', null, 'off', 'acceso']) assert.deepEqual(await segnaliDa([s(1)], SVEGLIA), [], `SVEGLIA ${JSON.stringify(SVEGLIA)}`);
 });
 
 test('giro cieco, nessuna sentinella accesa o cieco non detto: nessuna chiamata, e l\'avviso parte uguale', async () => {

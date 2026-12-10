@@ -114,10 +114,99 @@ export async function pezziDaN8n(api) {
   return { telegram, chatId: chat ? String(chat) : undefined, errorWorkflow: avvisi.id, chiedi, elenco };
 }
 
-/** La riga di comando comune: costruisce, controlla, e con --manda carica su n8n SPENTO. */
-export async function principaleComune(argv, { nome, costruisci, controlla, conMarketplace = false, famiglia }) {
+/** Le voci del Config di un flusso, per nome. null se il flusso non ha l'elenco dei nodi (non si è letto). */
+export function vociDelConfig(w) {
+  if (!Array.isArray(w?.nodes)) return null;
+  const voci = w.nodes.find((n) => n.name === 'Config')?.parameters?.assignments?.assignments;
+  return Array.isArray(voci) ? Object.fromEntries(voci.map((a) => [a.name, a.value])) : null;
+}
+
+/**
+ * Con --manda, le voci del Config che decidono se un flusso agisce davvero si TENGONO dal flusso vivo su n8n.
+ *
+ * Perché (collaudo del 10/12/2026, difetto D1): il 21 gira in vero dalle 17:27 del 10/12. Ricaricato col comando del
+ * LEGGIMI, senza --vero, tornava in prova; il PUT di creaOAggiorna sostituisce tutti i nodi, quindi il flusso restava
+ * acceso e gli avvisi degli ordini fermi smettevano di arrivare su Telegram, senza una riga che lo dicesse.
+ *
+ * Le regole:
+ *   · --vero e --prova scritti vincono sempre su MODALITA. Tutti e due insieme: ci si ferma.
+ *   · Senza, MODALITA si legge dal flusso vivo, trovato con lo stesso elenco (GET /workflows) e lo stesso nome con cui
+ *     creaOAggiorna trova l'id da aggiornare. Vale «vero» o «prova», senza badare a maiuscole e spazi. Se il flusso vivo
+ *     c'è ma i suoi nodi non si leggono, o la MODALITA manca o è un'altra parola, ci si ferma PRIMA del PUT: scegliere
+ *     da soli vorrebbe dire spegnere un flusso vero.
+ *   · Le altre voci chieste (per il 21, SVEGLIA) si tengono com'erano sul flusso vivo. Se il flusso vivo non le ha,
+ *     valgono quelle del flusso costruito: il flusso vivo non aveva quel pezzo, quindi quel pezzo era spento.
+ *   · Un flusso che su n8n non c'è ancora nasce con i valori costruiti (MODALITA prova, o vero con --vero).
+ * Non chiama la rete: riceve l'elenco già letto. Restituisce { valori, righe }: i valori da mettere nel Config e le
+ * righe da stampare, così chi carica vede cosa va su n8n.
+ */
+export function valoriDaTenere(argv, { costruito, elenco, voci = ['MODALITA'] }) {
+  const scritto = argv.includes('--vero') ? 'vero' : argv.includes('--prova') ? 'prova' : null;
+  if (argv.includes('--vero') && argv.includes('--prova')) throw new Error('Hai scritto --vero e --prova insieme: scegline uno.');
+  const nuovo = vociDelConfig(costruito);
+  if (!nuovo) throw new Error(`«${costruito?.name}» costruito senza Config: non so cosa tenere.`);
+  const vivo = trovaFlusso(Array.isArray(elenco) ? elenco : [], costruito.name);
+  const prima = vivo ? vociDelConfig(vivo) : null;
+  const dove = vivo ? `dal flusso vivo «${vivo.name}» (id ${vivo.id})` : '';
+  const valori = {};
+  const righe = [];
+  for (const k of voci) {
+    if (!(k in nuovo)) throw new Error(`«${costruito.name}» non ha la voce ${k} nel Config: non so dove metterla.`);
+    if (k === 'MODALITA') {
+      const allora = prima ? String(prima.MODALITA ?? '').trim().toLowerCase() : undefined;
+      if (scritto) {
+        valori.MODALITA = scritto;
+        const cambia = allora && allora !== scritto ? ` Il flusso vivo era MODALITA=${allora}: ${scritto === 'prova' ? 'da adesso non agisce più davvero' : 'da adesso agisce davvero'}.` : '';
+        righe.push(`MODALITA=${scritto} perché hai scritto --${scritto}.${cambia}`);
+      } else if (!vivo) {
+        valori.MODALITA = String(nuovo.MODALITA);
+        righe.push(`«${costruito.name}» su n8n non c'è ancora: nasce MODALITA=${valori.MODALITA}.`);
+      } else if (!prima) {
+        throw new Error(`Non riesco a leggere il Config del flusso vivo «${vivo.name}» (id ${vivo.id}): non so se gira in vero o in prova, `
+          + 'e non scelgo da solo. Ricarica scrivendo --vero (manda davvero) oppure --prova (non manda niente).');
+      } else if (allora !== 'vero' && allora !== 'prova') {
+        const visto = prima.MODALITA === undefined ? 'non ha la voce MODALITA nel Config' : `ha MODALITA=${JSON.stringify(prima.MODALITA)}, che non so leggere`;
+        throw new Error(`Il flusso vivo «${vivo.name}» (id ${vivo.id}) ${visto}: non scelgo da solo. `
+          + 'Ricarica scrivendo --vero (manda davvero) oppure --prova (non manda niente).');
+      } else {
+        valori.MODALITA = allora;
+        righe.push(`Tengo MODALITA=${allora} ${dove}.`);
+      }
+      continue;
+    }
+    if (prima && k in prima) {
+      valori[k] = String(prima[k] ?? '');
+      righe.push(`Tengo ${k}=${valori[k]} ${dove}.`);
+    } else {
+      valori[k] = String(nuovo[k]);
+      righe.push(vivo ? `Il flusso vivo non ha ${k}: resta ${valori[k]}, quella di serie.` : `${k}=${valori[k]}, quella di serie.`);
+    }
+  }
+  return { valori, righe };
+}
+
+/** Mette i valori nelle voci del Config che ci sono già (stesso nome). Una voce che non c'è è un errore di chi chiama. */
+export function mettiNelConfig(w, valori) {
+  const voci = w.nodes.find((n) => n.name === 'Config')?.parameters?.assignments?.assignments || [];
+  for (const [k, v] of Object.entries(valori)) {
+    const a = voci.find((x) => x.name === k);
+    if (!a) throw new Error(`«${w.name}» non ha la voce ${k} nel Config.`);
+    a.value = v;
+    a.type = 'string';
+  }
+  return w;
+}
+
+/**
+ * La riga di comando comune: costruisce, controlla, e con --manda carica su n8n SPENTO.
+ * `tieni`: le voci del Config da tenere dal flusso vivo con --manda (valoriDaTenere). Vuoto, di serie: --manda senza
+ * --vero carica in prova, come prima. Oggi lo chiede solo il 21 (MODALITA e SVEGLIA); gli altri flussi che passano di
+ * qui (16, 21b, 22, 24, 25, 98) non sono cambiati.
+ */
+export async function principaleComune(argv, { nome, costruisci, controlla, conMarketplace = false, famiglia, tieni = [] }) {
   const valore = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
   const manda = argv.includes('--manda');
+  if (tieni.length && argv.includes('--vero') && argv.includes('--prova')) throw new Error('Hai scritto --vero e --prova insieme: scegline uno.');
   let pezzi = {};
   let api = null;
   if (manda) {
@@ -126,9 +215,17 @@ export async function principaleComune(argv, { nome, costruisci, controlla, conM
     if (conMarketplace) pezzi.marketplace = valore('--marketplace') || trovaFlusso(pezzi.elenco, NOMI.analisiMarketplace)
       ?.nodes?.find((n) => n.credentials?.supabaseApi?.name === CREDENZIALE_MARKETPLACE.name)?.credentials?.supabaseApi?.id;
   }
-  const w = costruisci({ ...pezzi, vero: argv.includes('--vero') });
+  let w = costruisci({ ...pezzi, vero: argv.includes('--vero') });
+  let tenuti = null;
+  if (manda && tieni.length) {
+    const { valori, righe } = valoriDaTenere(argv, { costruito: w, elenco: pezzi.elenco, voci: tieni });
+    for (const r of righe) console.log(r);
+    // Si ricostruisce con la MODALITA decisa, così segue anche quello che il flusso lega a «vero»; poi le altre voci.
+    w = mettiNelConfig(costruisci({ ...pezzi, vero: valori.MODALITA === 'vero' }), valori);
+    tenuti = valori;
+  }
   if (valore('--scrivi')) (await import('node:fs')).writeFileSync(valore('--scrivi'), JSON.stringify(w, null, 2));
-  const problemi = controlla(w).filter((p) => manda || !/credenziale|chat Telegram|99 · Avvisi errori|quale flusso chiamare/.test(p));
+  const problemi = controlla(w, { tenuti }).filter((p) => manda || !/credenziale|chat Telegram|99 · Avvisi errori|quale flusso chiamare/.test(p));
   if (problemi.length) { console.error(`${nome} non va bene:\n- ` + problemi.join('\n- ')); process.exit(1); }
   console.log(`${nome} costruito: ${w.nodes.length} nodi, controlli a posto.`);
   if (api) {
