@@ -37,3 +37,15 @@ test('col compito più lungo ammesso, istruzioni e conversazione restano sotto i
   const byte = Buffer.byteLength(JSON.stringify({ compito: c.job.compito, dati: c.job.dati }), 'utf8');
   assert.ok(byte <= 62000, `${byte} byte: con l'involucro del 90b supererebbe i 65.024`);
 });
+
+test('anche col turno e con la sveglia (le prime righe più lunghe) il compito più lungo resta sotto il limite', async () => {
+  const lungo = '[ufficio] ' + 'è'.repeat(23990);
+  const conv = 'à'.repeat(30000);
+  for (const fonte of ['turno', 'sveglia']) {
+    const c = await controlla_(corpo({ compito: lungo, conversazione: conv, fonte }));
+    assert.equal(c.valido, true);
+    assert.equal(c.job.dati.fonte, fonte);
+    const byte = Buffer.byteLength(JSON.stringify({ compito: c.job.compito, dati: c.job.dati }), 'utf8');
+    assert.ok(byte <= 62000, `${fonte}: ${byte} byte, con l'involucro del 90b supererebbe i 65.024`);
+  }
+});

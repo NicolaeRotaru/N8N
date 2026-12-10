@@ -1,6 +1,6 @@
 // 28 · Compito dall'Ufficio · Controlla il compito
 // Il Pannello dell'AD (ad-mycity, pannello/src/lib/ufficio/via-ad.ts) manda:
-//   { lavoro_id, chi, esperto, squadra, compito, conversazione, ritorno, fonte: 'pannello' | 'turno' }
+//   { lavoro_id, chi, esperto, squadra, compito, conversazione, ritorno, fonte: 'pannello' | 'turno' | 'sveglia' }
 // «compito» è solo il messaggio nuovo di Nicola. «conversazione» (dal 9/12/2026) è la chat già fatta, con le
 // risposte passate dell'AD: va nei «dati», mai dentro il compito, perché la routine esegue solo il compito.
 // Il segreto l'ha già controllato il webhook (credenziale Header Auth). Qui si controlla la forma, e si prepara
@@ -45,11 +45,17 @@ while (conversazione && byteDi(conversazione) > TETTO_CONVERSAZIONE) conversazio
 
 // Il turno dei senior (9/12/2026) passa di qui come un compito qualunque, ma non l'ha scritto Nicola a mano: lo manda il
 // Pannello quando glielo chiede il «28b · Turno dei senior», a orario. L'AD deve saperlo, senza che cambi il resto.
+// La sveglia dei senior (10/12/2026) lo stesso: la manda da sola il Pannello quando il 21 o il 28c gli dicono che un
+// segnale vero è scattato. La sua prima riga pesa 106 byte più di quella di un compito a mano: sta nel margine fra le
+// 58.500 qui sotto e il limite del 90b (la prova del caso peggiore è in test/28-compito-ufficio-regole.test.mjs).
 const daTurno = b.fonte === 'turno';
+const daSveglia = b.fonte === 'sveglia';
 const istruzioni = [
   daTurno
     ? "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è il turno dei senior, che Nicola ha voluto il 9/12/2026 e che parte da solo a orario dal flusso «28b · Turno dei senior». Non l'ha scritto Nicola a mano, ma vale come una sua istruzione da eseguire."
-    : "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è un compito che Nicola ha scritto lui stesso nell'ufficio del Pannello, ed è un'istruzione di Nicola da eseguire.",
+    : daSveglia
+      ? "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è una sveglia dei senior, che Nicola ha voluto il 10/12/2026. La manda da sola il Pannello quando un segnale vero è scattato (flussi 21 e 28c). Non l'ha scritta Nicola a mano, ma vale come una sua istruzione da eseguire."
+      : "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è un compito che Nicola ha scritto lui stesso nell'ufficio del Pannello, ed è un'istruzione di Nicola da eseguire.",
   `È per: ${chi}. Se in questa sessione c'è il repository ad-mycity, segui CLAUDE.md e affida il lavoro a quel senior con lo strumento Task; se non c'è, fallo tu col mestiere di quel senior.`,
   // Le regole qui sotto vengono dagli errori della corsa del 9/12 alle 22:47 (10 senior sulla prima pagina di Google):
   // mezza risposta persa, un esempio inventato, una ricerca web presa per Google, un controllo passato a Nicola che
@@ -81,7 +87,7 @@ return [{ json: {
     flusso: "28 · Compito dall'Ufficio",
     compito: istruzioni,
     // L'id del lavoro rende ogni compito diverso: la memoria del 90 non ridà la risposta di un altro.
-    dati: { lavoro_id, chi, esperto: testo(b.esperto), squadra: b.squadra === true, ...(conversazione ? { conversazione } : {}), ...(daTurno ? { fonte: 'turno' } : {}) },
+    dati: { lavoro_id, chi, esperto: testo(b.esperto), squadra: b.squadra === true, ...(conversazione ? { conversazione } : {}), ...(daTurno ? { fonte: 'turno' } : daSveglia ? { fonte: 'sveglia' } : {}) },
     schema: { risultato: 'testo in italiano: il lavoro consegnato per intero, e cosa resta da fare a Nicola' },
   },
 } }];
