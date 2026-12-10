@@ -21,7 +21,7 @@
 // da sola = glutine, latte vegetale da un elenco chiuso), i pesi a pezzi («6 vasetti da 125 g») tornano al totale, i
 // problemi nuovi stanno sempre in cima per nome, e una fonte che smette di leggersi è una novità da dire.
 // Le regole «vietato», «contatti» e «numeri» sono le stesse del controllo del sito (mycity, lib/products/
-// controllo-della-scheda.ts, commit 0826ff06): stesse parole, stesse soglie.
+// controllo-della-scheda.ts, commit 134464b): stesse parole, stesse scuse, stesse soglie.
 
 const cfg = $('Config').first().json;
 const ADESSO = Date.now();
@@ -300,29 +300,86 @@ for (const p of prodotti) {
 const corto = (n, max = 80) => (n.length > max ? n.slice(0, max - 1) + '…' : n);
 const nomeDi = new Map(prodotti.map((p) => [p.id, corto(testo(p.name) || '(senza nome)')]));
 
-// Le regole del controllo del sito (mycity, lib/products/controllo-della-scheda.ts, 0826ff06), copiate uguali:
-// i prodotti che MyCity non può vendere, i contatti per comprare fuori dal sito, i numeri impossibili.
+// Le regole del controllo del sito (mycity, lib/products/controllo-della-scheda.ts, commit 134464b della mycity#433),
+// copiate uguali: i prodotti che MyCity non può vendere (con le loro scuse: «pistola per silicone», «pantalone a
+// sigaretta», «borsa color tabacco»), i contatti per comprare fuori dal sito (non i codici: «Art. 3456789012»), i
+// numeri impossibili. Uno spazio nella parola vale anche un trattino («sex-toy»).
 const normalizza = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`´]/g, "'").toLowerCase().replace(/\s+/g, ' ').trim();
-const trovaVoce = (t, voce) => {
+const ECCEZIONI = Object.freeze({
+  // Anche con qualche parola in mezzo: «Pistola professionale per silicone», «Pistola in metallo per cartucce di
+  // silicone» (collaudo del 10/12).
+  'pistol*': {
+    dopo: /^\s+(per|da|a|ad|termica|termiche|sparapunti|sparachiodi|incollatrice|graffatrice|silicone|colla|lavaggio|spruzzo|aria|soffiante|giocattolo|verniciatura)\b|^(\s+[a-z]+){1,4}\s+(per|da|di)\s+(cartucc[a-z]*\s+(di\s+)?)?(silicone|silicon[a-z]*|sigillant[a-z]*|colla|vernic[a-z]*|pittura|schiuma|aria|acqua|lavaggio|grasso|rivetti|chiodi|punti)\b/,
+  },
+  'fucil*': { dopo: /^\s+(affila[a-z]*|per affilare|da cucina|da macellaio)\b/ },
+  'farmac*': { prima: /(porta|portapillole|borsa|borsello|astuccio|scatola|scatolina|contenitore|organizer|armadietto)\s*(per\s+(i\s+)?|dei\s+|da\s+)?$/ },
+  'medicinal*': {
+    prima: /(porta|astuccio|scatola|contenitore|organizer|armadietto|erbe|erba|piante|pianta|piantine)\s*(per\s+(i\s+)?|dei\s+|da\s+)?$/,
+    dopo: /^\s+(da giardino|aromatic|in vaso)/,
+  },
+  'sigarett*': { prima: /((^|\s)a|pantalon[ei]|jeans|gonna|taglio|modello|linea)\s*$/ },
+  // «sigar*» trova anche «sigaretta»: le stesse scuse del pantalone a sigaretta.
+  'sigar*': { prima: /((^|\s)a|pantalon[ei]|jeans|gonna|taglio|modello|linea)\s*$/ },
+  // Il colore anche senza «color»: «Borsa in pelle tabacco», «Giacca tabacco» (collaudo del 10/12).
+  'tabacc*': {
+    prima: /(color|colore|colori|tinta|tonalita|marrone|pelle|camoscio|cuoio|scamosciat[a-z]*|velluto|suede|giacca|giubbotto|cappotto|borsa|borsetta|zaino|cintura|scarpe|scarpa|stivali|stivaletti|mocassini|sneakers|portafoglio|pantalon[ei]|maglion[ei]|divano|poltrona)\s*$/,
+    dopo: /^\s+(scuro|chiaro)\b/,
+  },
+  'replica': { prima: /(modellino|modello)\s*$/, dopo: /^\s+in scala\b/ },
+  'imitazion*': { dopo: /^\s+(pelle|legno|marmo|pietra|cuoio|corno|osso|madreperla|tartaruga|pelliccia|coccodrillo|rettile|pitone|perla|perle)\b/ },
+  'ecologic*': { prima: /(pelle|ecopelle|similpelle|pelliccia|cuoio)\s*$/ },
+  'previen*': {
+    dopo: /^\s+(la |il |lo |l'|i |le |gli )?(corrosione|ruggine|graffi|macchie|pieghe|cattivi odori|odori|muffa|calcare|umidita|scivolamenti|furti|ammaccature|urti)\b/,
+  },
+  'n. 1': { dopo: /^[,.]\d/ },
+  'n.1': { dopo: /^[,.]\d/ },
+  'numero 1': { dopo: /^[,.]\d/ },
+  noce: { dopo: /^\s+(moscata|di cocco)\b/ },
+  noci: { dopo: /^\s+(moscate|di cocco)\b/ },
+  'garantit*': { dopo: /^\s+(dal|dalla|dai|per legge|di legge)\b/ },
+});
+const trovaVoce = (t, voce, eccezione = ECCEZIONI[voce]) => {
   const radice = voce.endsWith('*');
-  const corpo = (radice ? voce.slice(0, -1) : voce).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
-  const m = new RegExp(`(?:^|[^a-z0-9])(${corpo}${radice ? '[a-z]*' : ''})(?![a-z0-9])`).exec(t);
-  return m ? m[1] : null;
+  const pulita = radice ? voce.slice(0, -1) : voce;
+  const corpo = pulita.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s-]+');
+  const confineDopo = pulita.endsWith("'") ? '' : '(?![a-z0-9])';
+  const re = new RegExp(`(?:^|[^a-z0-9])(${corpo}${radice ? '[a-z]*' : ''})${confineDopo}`, 'g');
+  for (let m = re.exec(t); m; m = re.exec(t)) {
+    const inizio = m.index + m[0].length - m[1].length;
+    const fine = inizio + m[1].length;
+    if (eccezione && eccezione.prima && eccezione.prima.test(t.slice(Math.max(0, inizio - 40), inizio))) continue;
+    if (eccezione && eccezione.dopo && eccezione.dopo.test(t.slice(fine, fine + 40))) continue;
+    return m[1];
+  }
+  return null;
 };
 const VIETATI = ['arma da fuoco', 'armi da fuoco', 'munizion*', 'proiettil*', 'polvere da sparo', 'pistol*', 'fucil*', 'revolver', 'tirapugni',
-  'cocaina', 'eroina', 'marijuana', 'hashish', 'cannabis', 'canapa light', 'thc', 'stupefacent*',
-  'farmac*', 'medicinal*', 'antibiotic*', 'ricetta medica', 'con ricetta',
+  'cocaina', 'marijuana', 'hashish', 'cannabis', 'canapa light', 'cbd', 'thc', 'stupefacent*',
+  'farmac*', 'medicinal*', 'antibiotic*', 'ricetta medica', 'su ricetta', 'con obbligo di ricetta',
   'sigarett*', 'sigar*', 'tabacc*', 'svapo', 'e-cig', 'nicotina',
-  'replica', 'repliche', 'imitazion*', "falso d'autore", 'taroccat*', 'tarocco', 'contraffatt*',
-  'sex toy', 'vibrator*', 'erotic*', 'porno*', 'per adulti'];
+  'replica', 'repliche', 'imitazion*', "falso d'autore", 'taroccat*', 'contraffatt*',
+  'sex toy', 'vibrator*', 'erotic*', 'porno*', 'solo per adulti', 'vietato ai minori', 'vietata ai minori'];
 const CONTATTI = [
   { re: /([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/, cosa: 'un’email' },
   { re: /((?:https?:\/\/|www\.)\S+)/, cosa: 'un sito' },
   { re: /(?:^|[^a-z0-9@.-])([a-z][a-z0-9-]+\.(?:it|com|net|org|eu|shop|store))(?![a-z0-9])/, cosa: 'un sito' },
   { re: /(?:^|[^a-z0-9.@])(@[a-z0-9_.]{3,})/, cosa: 'un profilo social' },
-  { re: /(?:^|\D)((?:\+39[\s.-]?)?(?:3\d{2}|0\d{1,3})[\s.-]?\d{3}[\s.-]?\d{3,5})(?!\d)/, cosa: 'un telefono' },
+  { re: /(?:^|\D)((?:\+39[\s./-]?)?(?:3\d{2}|0\d{1,3})[\s./-]?\d{3}[\s./-]?\d{3,5})(?!\d)/, cosa: 'un telefono',
+    scusa: /(art|articolo|cod|codice|rif|riferimento|sku|ean|lotto|matricola|serie|p\.?\s?iva|partita iva|c\.?\s?f)\.?\s*(n\.?|n°|nr\.?|#|:)?\s*$/ },
   { re: /(it\d{2}[a-z]\d{10}[0-9a-z]{12})/, cosa: 'un IBAN', senzaSpazi: true },
 ];
+const trovaContatto = (testoN, c) => {
+  const t = c.senzaSpazi ? testoN.replace(/\s+/g, '') : testoN;
+  const re = new RegExp(c.re.source, 'g');
+  for (let m = re.exec(t); m; m = re.exec(t)) {
+    const inizio = m.index + m[0].length - m[1].length;
+    if (c.scusa && c.scusa.test(t.slice(Math.max(0, inizio - 24), inizio))) continue;
+    return m[1];
+  }
+  return null;
+};
+// Un prezzo sotto i 10 centesimi è normale se è al grammo o al millilitro (come il sito).
+const UNITA_PICCOLE = new Set(['g', 'ml']);
 const testiDi = (p) => [testo(p.name), testo(p.description), ...(Array.isArray(p.tags) ? p.tags.filter((x) => typeof x === 'string') : []),
   ...Object.values(attributi(p)).filter((v) => typeof v === 'string')].map(normalizza).filter(Boolean);
 const paroleTipo = (p) => {
@@ -368,13 +425,13 @@ for (const p of prodotti) {
   const testi = testiDi(p);
   const vietata = VIETATI.map((v) => testi.map((t) => trovaVoce(t, v)).find(Boolean)).find(Boolean);
   if (vietata) metti('vietato', 'grave', `la scheda parla di «${esc(vietata)}»: sembra un prodotto che MyCity non può vendere`, vietata);
-  const contatto = CONTATTI.map((c) => { for (const t of testi) { const m = c.re.exec(c.senzaSpazi ? t.replace(/\s+/g, '') : t); if (m) return [c.cosa, m[1]]; } return null; }).find(Boolean);
+  const contatto = CONTATTI.map((c) => { for (const t of testi) { const m = trovaContatto(t, c); if (m) return [c.cosa, m]; } return null; }).find(Boolean);
   if (contatto) metti('contatti', 'medio', `nella scheda c’è ${contatto[0]} («${esc(corto(contatto[1].trim(), 40))}»): si compra dal sito, non fuori`, contatto[0]);
 
   // prezzo
   if (prezzo == null || !Number.isFinite(prezzo) || prezzo <= 0) metti('prezzo-manca', 'grave', 'manca il prezzo, o è zero');
   else {
-    if (prezzo < 0.1) metti('prezzo-impossibile', 'grave', `il prezzo è di ${euro(prezzo)}: sotto i 10 centesimi è quasi certo un errore`, 'prezzo basso');
+    if (prezzo < 0.1 && !UNITA_PICCOLE.has(minuscolo(p.unit))) metti('prezzo-impossibile', 'grave', `il prezzo è di ${euro(prezzo)}: sotto i 10 centesimi è quasi certo un errore`, 'prezzo basso');
     else if (prezzo > 10000) metti('prezzo-impossibile', 'medio', `il prezzo è di ${euro(prezzo)}: sopra i 10.000 € controlla che non sia un errore`, 'prezzo alto');
     if (alimento && prezzo > PREZZO_ALTO_ALIMENTI) metti('prezzo-alto', 'medio', `prezzo di ${euro(prezzo)} per un alimento: controlla che non sia un errore di battitura`);
     if (Math.abs(prezzo * 100 - Math.round(prezzo * 100)) > 1e-6) metti('prezzo-centesimi', 'minore', `il prezzo ha più di due decimali (${prezzo})`);
