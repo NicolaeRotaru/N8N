@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
-import { costruisci, controlla } from '../25-numeri-mattino-sera/costruisci.mjs';
+import { costruisci, controlla, QUANDO_GIORNO, QUANDO_VENERDI, TRIGGER_VENERDI } from '../25-numeri-mattino-sera/costruisci.mjs';
 
 const leggi = (n) => readFileSync(new URL(`../25-numeri-mattino-sera/codice/${n}`, import.meta.url), 'utf8');
 const PREPARA = leggi('prepara-lavoro.js');
@@ -59,12 +59,158 @@ test('in prova il messaggio si compone ma non si manda', async () => {
   assert.match(m.messaggio, /🧪 prova/);
 });
 
-test('il flusso 25: alle 6 e alle 18, sola lettura, chiama Chiedi all’AD e lo aspetta, errori al 99', () => {
+test('il flusso 25: alle 6, alle 12, alle 18 e il venerdì alle 15, sola lettura, chiama Chiedi all’AD e lo aspetta, errori al 99', () => {
   const w = costruisci({ telegram: { id: 't', name: 'T' }, chatId: '1', marketplace: 'm', errorWorkflow: 'e', chiedi: 'c' });
   assert.deepEqual(controlla(w), []);
-  assert.equal(w.nodes.find((n) => n.type === 'n8n-nodes-base.scheduleTrigger').parameters.rule.interval[0].expression, '0 6,18 * * *');
+  const orologi = w.nodes.filter((n) => n.type === 'n8n-nodes-base.scheduleTrigger');
+  assert.deepEqual(orologi.map((n) => n.parameters.rule.interval[0].expression), ['0 6,12,18 * * *', '0 15 * * 5']);
+  assert.equal(QUANDO_GIORNO, '0 6,12,18 * * *');
+  assert.equal(QUANDO_VENERDI, '0 15 * * 5');
+  assert.equal(w.settings.timezone, 'Europe/Rome');
+  for (const o of orologi) assert.equal(w.connections[o.name].main[0][0].node, 'Config');
+  // «Prepara il lavoro» riconosce il venerdì dal nome del suo orologio: se il nome cambia, la review non parte più.
+  assert.ok(w.nodes.find((n) => n.name === 'Prepara il lavoro').parameters.jsCode.includes(`$('${TRIGGER_VENERDI}').isExecuted`));
   const ch = w.nodes.find((n) => n.type === 'n8n-nodes-base.executeWorkflow');
   assert.equal(ch.parameters.options.waitForSubWorkflow, true);
   assert.equal(ch.parameters.workflowId.value, 'c');
   for (const n of w.nodes.filter((x) => x.credentials?.supabaseApi)) assert.ok(['GET', 'HEAD'].includes(n.parameters.method));
+});
+
+// ---- dal 9/12/2026: il punto di mezzogiorno e la review del venerdì ----
+
+const conGiroPrima = { ...calcolati, giro_prima: '2026-12-09T05:00:00Z', delta: { ordini_24h: 0, consegne_in_corso: 0 } };
+const prepara = async (cfg, { a = conGiroPrima, statico = {}, extra = {} } = {}) =>
+  (await eseguiCodice(PREPARA, { nodi: { Config: [{ json: cfg }], 'Calcola i numeri': [{ json: a }], ...extra }, statico }))[0].json;
+
+test('mezzogiorno senza novità: niente AD e niente messaggio, anche in vero', async () => {
+  const statico = { segnali_prima: ['4 ordini aperti da più di 2 ore'] };
+  const l = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { statico });
+  assert.equal(l.dati.momento, 'mezzogiorno');
+  assert.equal(l.silenzio, true);
+  assert.match(l.non_mandare, /niente di nuovo/);
+  const [{ json: m }] = await eseguiCodice(COMPONI, { nodi: nodi({ MODALITA: 'vero' }, { 'Prepara il lavoro': [{ json: l }], 'Chiedi il testo all’AD': [{ json: { ok: false, errore: 'non mandato' } }] }) });
+  assert.equal(m.manda, false);
+  assert.match(m.messaggio, /Punto di mezzogiorno/);
+});
+
+test('mezzogiorno con un numero mosso o un segnale nuovo: parla, e dice all’AD cosa è cambiato', async () => {
+  const mosso = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { a: { ...conGiroPrima, delta: { ordini_creati: 2, ordini_24h: 2 } }, statico: { segnali_prima: ['4 ordini aperti da più di 2 ore'] } });
+  assert.equal(mosso.silenzio, undefined);
+  assert.equal(mosso.non_mandare, undefined);
+  assert.deepEqual(mosso.dati.mossi, ['ordini_creati']);
+  assert.match(mosso.compito, /PUNTO DI MEZZOGIORNO/);
+  const nuovo = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { statico: { segnali_prima: [] } });
+  assert.equal(nuovo.silenzio, undefined);
+  assert.deepEqual(nuovo.dati.sentinelle_nuove, ['4 ordini aperti da più di 2 ore']);
+});
+
+test('mezzogiorno al primo giro (nessun giro prima da confrontare) parla; in prova non accende l’AD', async () => {
+  // i segnali di prima ci sono, ma i numeri no: senza un giro prima non si può dire «niente di nuovo»
+  const primo = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { a: { ...conGiroPrima, giro_prima: null }, statico: { segnali_prima: ['4 ordini aperti da più di 2 ore'] } });
+  assert.equal(primo.silenzio, undefined);
+  const senzaMemoria = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' });
+  assert.equal(senzaMemoria.silenzio, undefined, 'senza i segnali del giro prima non si può dire «niente di nuovo»');
+  const prova = await prepara({ MODALITA: 'prova', MOMENTO: 'mezzogiorno' }, { a: { ...conGiroPrima, delta: { ordini_24h: 1 } } });
+  assert.match(prova.non_mandare, /prova/);
+});
+
+test('ogni giro ricorda i segnali accesi, ma un giro cieco non cancella il ricordo buono', async () => {
+  const statico = {};
+  await prepara({ MODALITA: 'prova', MOMENTO: 'mattino' }, { statico });
+  assert.deepEqual(statico.segnali_prima, ['4 ordini aperti da più di 2 ore']);
+  await prepara({ MODALITA: 'prova', MOMENTO: 'sera' }, { a: { ...conGiroPrima, cieco: true, sentinelle: [] }, statico });
+  assert.deepEqual(statico.segnali_prima, ['4 ordini aperti da più di 2 ore']);
+});
+
+test('il venerdì alle 15 è la review della settimana, anche senza MOMENTO, e confronta con la settimana prima', async () => {
+  const statico = {};
+  const prima = await prepara({ MODALITA: 'vero' }, { statico, extra: { [TRIGGER_VENERDI]: [{ json: {} }] } });
+  assert.equal(prima.dati.momento, 'settimana');
+  assert.match(prima.compito, /REVIEW DELLA SETTIMANA/);
+  assert.match(prima.compito, /2000 caratteri/);
+  assert.equal(prima.dati.settimana.prima, null);
+  assert.deepEqual(statico.settimana_prima.numeri, calcolati.numeri);
+  const dopo = await prepara({ MODALITA: 'vero', MOMENTO: 'settimana' }, { a: { ...conGiroPrima, quando: '2026-12-11T14:00:00Z', numeri: { ...calcolati.numeri, ordini_7g: 7 } }, statico });
+  assert.equal(dopo.dati.settimana.prima, calcolati.quando);
+  assert.equal(dopo.dati.settimana.delta.ordini_7g, 5);
+  const [{ json: m }] = await eseguiCodice(COMPONI, { nodi: nodi({ MODALITA: 'vero' }, { 'Prepara il lavoro': [{ json: dopo }],
+    'Chiedi il testo all’AD': [{ json: { ok: true, risultato: { testo: 'La settimana in breve: 7 ordini.' } } }] }) });
+  assert.match(m.messaggio, /Review della settimana/);
+  assert.match(m.messaggio, /Rispetto a una settimana fa: ordini in 7 giorni \+5 · incasso non misurato/);
+  assert.equal(m.manda, true);
+});
+
+test('senza l’orologio del venerdì e senza MOMENTO, il momento lo dà l’ora di Piacenza (mai la review)', async () => {
+  const alle = async (iso) => (await eseguiCodice(PREPARA, { nodi: nodi({ MODALITA: 'prova' }), adesso: iso }))[0].json.dati;
+  // dicembre: Piacenza è un'ora avanti a Greenwich
+  assert.equal((await alle('2026-12-11T05:00:20Z')).momento, 'mattino');
+  assert.equal((await alle('2026-12-11T11:00:20Z')).momento, 'mezzogiorno');
+  assert.equal((await alle('2026-12-11T14:00:20Z')).momento, 'sera', 'il venerdì alle 15, senza il suo orologio, non è la review');
+  assert.equal((await alle('2026-12-11T17:00:20Z')).momento, 'sera');
+  // luglio: due ore avanti
+  assert.equal((await alle('2026-07-10T10:00:20Z')).momento, 'mezzogiorno');
+  assert.equal((await alle('2026-12-11T14:00:20Z')).settimana, undefined);
+});
+
+// ---- dal 10/12/2026 (collaudo): mezzogiorno conta le novità vere, la sera confronta col mattino ----
+
+test('mezzogiorno: le finestre che scorrono e i problemi che calano non sono notizie', async () => {
+  const statico = { segnali_prima: ['4 ordini aperti da più di 2 ore'] };
+  const scorre = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, {
+    a: { ...conGiroPrima, delta: { ordini_24h: -1, nuovi_clienti_24h: -2, ordini_7g: -1, carrelli_abbandonati_7g: -3, consegne_in_corso: 2, ordini_fermi: -1 } }, statico });
+  assert.equal(scorre.silenzio, true, 'un ordine di ieri che esce dalle 24 ore non fa parlare l’AD');
+  for (const [k, atteso] of [['ordini_creati', true], ['ordini_pagati', true], ['clienti', true], ['negozi_da_approvare', true], ['recensioni', true], ['lead_negozi', true], ['ordini_fermi', true], ['pagati_senza_payout', true], ['carrelli_da_recuperare', true], ['nuovi_clienti_24h', false], ['incasso_7g', false], ['consegne_in_corso', false]]) {
+    const l = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { a: { ...conGiroPrima, delta: { [k]: 1 } }, statico: { segnali_prima: ['4 ordini aperti da più di 2 ore'] } });
+    assert.equal(l.silenzio !== true, atteso, `${k} +1: ${atteso ? 'è' : 'non è'} una notizia`);
+  }
+});
+
+test('mezzogiorno: un segnale si riconosce dal tipo, non dal numero nel titolo', async () => {
+  const a = { ...conGiroPrima, sentinelle: [{ id: 'ordini-fermi', colore: 'giallo', titolo: '3 ordini aperti da più di 2 ore' }] };
+  const stesso = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { a, statico: { segnali_prima: ['ordini-fermi'] } });
+  assert.equal(stesso.silenzio, true, 'da 4 a 3 ordini fermi non è un segnale nuovo');
+  const altro = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { a, statico: { segnali_prima: ['carrelli'] } });
+  assert.deepEqual(altro.dati.sentinelle_nuove, ['3 ordini aperti da più di 2 ore']);
+});
+
+test('mezzogiorno col database cieco non tace: dice che non può leggere', async () => {
+  const l = await prepara({ MODALITA: 'vero', MOMENTO: 'mezzogiorno' }, { a: { ...conGiroPrima, cieco: true }, statico: { segnali_prima: ['4 ordini aperti da più di 2 ore'] } });
+  assert.equal(l.silenzio, undefined);
+  assert.match(l.non_mandare, /database non leggibile/);
+});
+
+test('la review del venerdì col database cieco non cancella la settimana buona di prima', async () => {
+  const statico = { settimana_prima: { data: '2026-12-04T14:00:00Z', numeri: { ordini_7g: 3 } } };
+  const l = await prepara({ MODALITA: 'vero', MOMENTO: 'settimana' }, { a: { ...conGiroPrima, cieco: true, numeri: {} }, statico });
+  assert.equal(l.dati.settimana.prima, '2026-12-04T14:00:00Z');
+  assert.deepEqual(statico.settimana_prima, { data: '2026-12-04T14:00:00Z', numeri: { ordini_7g: 3 } });
+});
+
+test('la sera confronta coi numeri del mattino dello stesso giorno, non col giro di mezzogiorno', async () => {
+  const statico = {};
+  const numeriMattino = { ...calcolati.numeri, ordini_creati: 10, ordini_pagati: 6, clienti: 40 };
+  await prepara({ MODALITA: 'prova', MOMENTO: 'mattino' }, { a: { ...conGiroPrima, quando: '2026-12-10T05:00:00Z', numeri: numeriMattino }, statico });
+  assert.deepEqual(statico.mattino, { data: '2026-12-10T05:00:00Z', numeri: numeriMattino });
+  // a mezzogiorno il ricordo del mattino non si tocca
+  await prepara({ MODALITA: 'prova', MOMENTO: 'mezzogiorno' }, { a: { ...conGiroPrima, quando: '2026-12-10T11:00:00Z', numeri: { ...numeriMattino, ordini_creati: 12 } }, statico });
+  assert.equal(statico.mattino.data, '2026-12-10T05:00:00Z');
+  const sera = await prepara({ MODALITA: 'vero', MOMENTO: 'sera' }, { a: { ...conGiroPrima, quando: '2026-12-10T17:00:00Z', delta: { ordini_creati: 1 }, numeri: { ...numeriMattino, ordini_creati: 13, ordini_pagati: 8, clienti: 41 } }, statico });
+  assert.equal(sera.dati.da_stamattina.mattino, '2026-12-10T05:00:00Z');
+  assert.equal(sera.dati.da_stamattina.delta.ordini_creati, 3, 'tre ordini da stamattina, non uno da mezzogiorno');
+  assert.match(sera.compito, /da_stamattina/);
+  const [{ json: m }] = await eseguiCodice(COMPONI, { nodi: nodi({ MODALITA: 'vero' }, { 'Prepara il lavoro': [{ json: sera }],
+    'Chiedi il testo all’AD': [{ json: { ok: true, risultato: { testo: 'Com’è andata oggi: tre ordini.' } } }] }) });
+  assert.match(m.messaggio, /Rispetto a stamattina: ordini nuovi \+3 · pagati \+2 · clienti nuovi \+1/);
+});
+
+test('la sera senza il mattino di oggi lo dice, e un mattino cieco non diventa il confronto', async () => {
+  const ieri = { mattino: { data: '2026-12-09T05:00:00Z', numeri: { ordini_creati: 1 } } };
+  const sera = await prepara({ MODALITA: 'vero', MOMENTO: 'sera' }, { a: { ...conGiroPrima, quando: '2026-12-10T17:00:00Z' }, statico: ieri });
+  assert.equal(sera.dati.da_stamattina.mattino, null, 'il mattino di ieri non vale per stasera');
+  assert.deepEqual(sera.dati.da_stamattina.delta, {});
+  const [{ json: m }] = await eseguiCodice(COMPONI, { nodi: nodi({ MODALITA: 'vero' }, { 'Prepara il lavoro': [{ json: sera }], 'Chiedi il testo all’AD': [{ json: { ok: false, errore: 'x' } }] }) });
+  assert.match(m.messaggio, /Stamattina il giro non c'è stato/);
+  const statico = { mattino: { data: '2026-12-10T05:00:00Z', numeri: { ordini_creati: 4 } } };
+  await prepara({ MODALITA: 'prova', MOMENTO: 'mattino' }, { a: { ...conGiroPrima, quando: '2026-12-10T05:30:00Z', cieco: true, numeri: {} }, statico });
+  assert.deepEqual(statico.mattino, { data: '2026-12-10T05:00:00Z', numeri: { ordini_creati: 4 } });
 });

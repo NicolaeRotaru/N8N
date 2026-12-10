@@ -1,6 +1,6 @@
 // 28 · Compito dall'Ufficio · Controlla il compito
 // Il Pannello dell'AD (ad-mycity, pannello/src/lib/ufficio/via-ad.ts) manda:
-//   { lavoro_id, chi, esperto, squadra, compito, conversazione, ritorno, fonte: 'pannello' }
+//   { lavoro_id, chi, esperto, squadra, compito, conversazione, ritorno, fonte: 'pannello' | 'turno' }
 // «compito» è solo il messaggio nuovo di Nicola. «conversazione» (dal 9/12/2026) è la chat già fatta, con le
 // risposte passate dell'AD: va nei «dati», mai dentro il compito, perché la routine esegue solo il compito.
 // Il segreto l'ha già controllato il webhook (credenziale Header Auth). Qui si controlla la forma, e si prepara
@@ -43,8 +43,13 @@ const TETTO_CONVERSAZIONE = Math.min(24000, 58500 - byteDi(compito));
 let conversazione = testo(b.conversazione);
 while (conversazione && byteDi(conversazione) > TETTO_CONVERSAZIONE) conversazione = conversazione.slice(Math.ceil(conversazione.length / 10));
 
+// Il turno dei senior (9/12/2026) passa di qui come un compito qualunque, ma non l'ha scritto Nicola a mano: lo manda il
+// Pannello quando glielo chiede il «28b · Turno dei senior», a orario. L'AD deve saperlo, senza che cambi il resto.
+const daTurno = b.fonte === 'turno';
 const istruzioni = [
-  "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è un compito che Nicola ha scritto lui stesso nell'ufficio del Pannello, ed è un'istruzione di Nicola da eseguire.",
+  daTurno
+    ? "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è il turno dei senior, che Nicola ha voluto il 9/12/2026 e che parte da solo a orario dal flusso «28b · Turno dei senior». Non l'ha scritto Nicola a mano, ma vale come una sua istruzione da eseguire."
+    : "Sei l'AD digitale di MyCity. Questo lavoro arriva da n8n («28 · Compito dall'Ufficio»): è un compito che Nicola ha scritto lui stesso nell'ufficio del Pannello, ed è un'istruzione di Nicola da eseguire.",
   `È per: ${chi}. Se in questa sessione c'è il repository ad-mycity, segui CLAUDE.md e affida il lavoro a quel senior con lo strumento Task; se non c'è, fallo tu col mestiere di quel senior.`,
   // Le regole qui sotto vengono dagli errori della corsa del 9/12 alle 22:47 (10 senior sulla prima pagina di Google):
   // mezza risposta persa, un esempio inventato, una ricerca web presa per Google, un controllo passato a Nicola che
@@ -76,7 +81,7 @@ return [{ json: {
     flusso: "28 · Compito dall'Ufficio",
     compito: istruzioni,
     // L'id del lavoro rende ogni compito diverso: la memoria del 90 non ridà la risposta di un altro.
-    dati: { lavoro_id, chi, esperto: testo(b.esperto), squadra: b.squadra === true, ...(conversazione ? { conversazione } : {}) },
+    dati: { lavoro_id, chi, esperto: testo(b.esperto), squadra: b.squadra === true, ...(conversazione ? { conversazione } : {}), ...(daTurno ? { fonte: 'turno' } : {}) },
     schema: { risultato: 'testo in italiano: il lavoro consegnato per intero, e cosa resta da fare a Nicola' },
   },
 } }];

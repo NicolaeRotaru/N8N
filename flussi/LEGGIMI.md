@@ -292,6 +292,47 @@ Senza il segreto su Vercel il Pannello non manda niente e il compito resta in co
 se riempito, blocca il ritorno a quell'indirizzo soltanto. Ogni compito conta nel tetto di «Chiedi all'AD» (40 al giorno,
 25 all'ora). Le prove: `test/28-compito-ufficio.test.mjs`.
 
+Dal 9/12/2026 il 28 riconosce anche i compiti con `fonte: "turno"`: sono quelli del 28b qui sotto. All'AD arriva
+la stessa istruzione, solo con la prima riga diversa («è il turno dei senior, non l'ha scritto Nicola a mano»).
+
+## 28b · Turno dei senior — i senior cercano lavoro da soli, una volta a settimana
+
+**A cosa serve.** Nicola, 9/12/2026: «costruisci la seconda strada». Il lunedì alle 7:43 (ora di Piacenza) n8n chiede
+al Pannello di aprire **un** compito per l'AD: scegliere i 4 senior fermi da più tempo con
+`node cervello/turno-senior.mjs`, mandarli a caccia di lavoro in parallelo e rispondere con le righe
+«TROVATO: @senior · colore · titolo — motivo». Quelle righe finiscono nella casella «Lavori trovati» dell'ufficio.
+I senior **cercano**, non eseguono: un lavoro trovato parte solo se Nicola lo dà dall'ufficio.
+
+**Gli orfani, ogni 15 minuti.** Lo stesso flusso chiede al Pannello di chiudere i compiti dell'ufficio rimasti aperti
+da più di un'ora (il compito non è arrivato all'AD, l'AD non ha risposto, o il ritorno è andato perso). Prima restavano
+«in corso» per sempre: il 9/12 ce n'era uno fermo dalle 20:07. Il compito chiuso diventa «errore» col motivo, e Nicola
+lo può ridare. Si chiama «orfani» e non «battito»: nella pagina dell'ufficio il battito è già il segno di vita della
+macchina. Un compito vero può restare aperto al massimo circa 38 minuti (i 30 che il 90b aspetta la routine, più i
+tentativi del ritorno e i 3 minuti di attesa del 28): l'ora lascia margine.
+
+**Come lavora.** Due chiamate al Pannello, tutte e due col segreto del 28 (la stessa credenziale «MyCity - Segreto
+compiti dell'Ufficio»): `POST /api/ufficio/turno` con `{ quanti, convoca, prova }` e `POST /api/ufficio/orfani` con
+`{ prova }`. Il Pannello scrive davvero solo con `prova: false`, che il flusso manda soltanto in MODALITA `vero`: un
+corpo vuoto o storto resta una prova. Il Pannello scrive la riga, la manda al 28 con `fonte: "turno"`, e il 28 chiama «90b · Chiedi all'AD per
+l'Ufficio». Un secondo turno nelle 20 ore dopo il primo non parte (risponde `gia`). Se il turno non parte, l'errore
+va al «99 · Avvisi errori»; se il giro degli orfani non riesce, Nicola lo sa una volta sola (anche se il numero nel
+motivo cambia da un giro all'altro) e poi quando torna a funzionare.
+
+**Quanto costa.** Un giro della routine a settimana (sul tetto di 40 al giorno), e dentro i 4 senior: fra 0,6 e 0,8
+milioni di token a settimana, sotto il tetto di 0,9 milioni che il capo del personale aveva messo per il turno. È una
+stima (un senior misurato costa fra 138 e 169 mila token, più l'AD che li coordina), non ancora misurata su un turno vero.
+
+**Per accenderlo.** Nasce **spento** e in **prova** (le chiamate partono con `prova: true`: il Pannello risponde
+cosa farebbe e non scrive niente). Serve che il Pannello abbia le due rotte nuove (la PR di ad-mycity del 9/12) e che
+il 28 sia acceso. Poi `MODALITA` = `vero` nel Config, o `--vero`, e si accende.
+
+```bash
+N8N_API_KEY=… node flussi/28b-turno-senior/costruisci.mjs --manda   # prende la credenziale dal 28
+```
+
+Nel Config: `QUANTI` (da 1 a 6, di serie 4) e `CONVOCA` (fino a 3 senior da chiamare per nome, separati da virgola).
+Le prove: `test/28b-turno-senior.test.mjs`.
+
 ## Chiedi all'AD · niente più API di Claude a pagamento
 
 **Perché.** Decisione di Nicola del 24/11/2026: nessun flusso n8n acceso chiama più l'API di Claude a
@@ -429,7 +470,7 @@ generatore (`16-nuovo-cliente-da-mycity/genera.mjs`): nessuna modifica lì.
 `FLUSSO_12=<flusso esportato> node --test flussi/test/leggi-pagine.test.mjs`. Con la stessa risposta dell'AD, la catena
 vecchia dà telefono e indirizzo «non trovato», quella nuova «confermato».
 
-## Il lavoro meccanico del server dell'AD (21-25, 98)
+## Il lavoro meccanico del server dell'AD (21-25, 28b, 98)
 
 Dal 25/11/2026. Il server dell'AD è spento per sempre (Nicola, 24/11): i lavori a orario che un
 programma fa sempre uguale girano qui, **senza IA e senza token**. Tutti nascono **spenti** e in
@@ -463,7 +504,15 @@ ricostruendo con `--vero`. Ogni errore va al «99 · Avvisi errori». I pezzi co
   copia di `ad-mycity/cervello/radar-fonti.json` senza la ricerca Google; le settimanali il lunedì),
   tiene solo i titoli nuovi e chiede all'AD, tramite «Chiedi all'AD», quali contano per MyCity. Se l'AD
   non risponde arrivano i titoli per fonte; senza novità nessun messaggio.
-- **25 · Numeri del mattino e della sera** — alle 6 il piano del mattino, alle 18 il report della sera.
+- **25 · Numeri del mattino e della sera** — alle 6 il piano del mattino, alle 18 il report della sera;
+  dal 9/12/2026 anche alle 12 il **punto di mezzogiorno** e il venerdì alle 15 la **review della settimana**,
+  le due cadenze del server che mancavano. Mezzogiorno parla solo se dal giro prima è successo qualcosa: un
+  ordine, un pagamento, un cliente, una recensione o un negozio in più, un problema cresciuto (ordini fermi,
+  pagamenti fermi, carrelli da recuperare) o un tipo di segnale che prima non c'era. Le finestre «ultime 24 ore»
+  che scorrono non contano: un ordine di ieri che esce dalla finestra non è una notizia. Senza novità non chiama
+  l'AD e non scrive (il server faceva lo stesso). La sera confronta coi numeri del mattino dello stesso giorno, non
+  col giro di mezzogiorno. La review confronta i numeri con quelli della review di una settimana prima. Del ritmo del venerdì del server qui c'è la
+  parte coi numeri: calibrazione, radiografia e lettera a Nicola scrivevano nella memoria, e la routine non può.
   I numeri li calcola lo stesso codice del 17 (`17-analisi-marketplace/codice/calcola-numeri.js`), il
   testo lo scrive l'AD tramite «Chiedi all'AD». Se l'AD non risponde arrivano i soli numeri, detto.
   In prova i lavori partono con `non_mandare`: la routine dell'AD non si accende e non si conta.
