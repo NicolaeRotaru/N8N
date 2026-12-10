@@ -16,6 +16,8 @@ export const NOMI = {
   attivitaDaVisitare: '16 · Attività da visitare',
   iscriviInMyCity: '20 · Iscrivi il cliente in MyCity',
   nuovoClienteDaMyCity: '26 · Nuovo cliente da MyCity',
+  // 9/12/2026 — ogni scheda prodotto controllata ogni mattina. La famiglia 2x è piena: gemello del 21, quindi «21b».
+  controlloSchede: '21b · Controllo delle schede prodotto',
   analisiMarketplace: '27 · Analisi del marketplace',
   analisiAttivita: "28 · Analisi di un'attività",
   consegnaScheda: "29 · Consegna la scheda scritta dall'AD",
