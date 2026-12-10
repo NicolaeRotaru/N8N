@@ -346,21 +346,21 @@ test('collaudo 1 · categorie non lette: i problemi degli alimenti di ieri resta
   const statico = {};
   const senza = { prodotti: [ingr('', '')] };
   await gira({ ...senza, statico });
-  assert.ok(statico.ultime_chiavi.includes('p-buona|allergeni-mancano'));
+  assert.ok(statico.ultime_chiavi.some((k) => k === 'p-buona|allergeni-mancano' || k.startsWith('p-buona|allergeni-mancano|')));
   const cieche = await gira({ ...senza, statico, letture: { categorie: [{ json: { statusCode: 500, body: 'errore' } }] } });
   assert.equal(cieche.risolte.length, 0);
-  assert.ok(cieche.portate.includes('p-buona|allergeni-mancano'));
+  assert.ok(cieche.portate.some((k) => k === 'p-buona|allergeni-mancano' || k.startsWith('p-buona|allergeni-mancano|')));
   assert.match(cieche.messaggio, /già visti? non si (è|sono) potut/);
-  assert.ok(cieche.memoria_nuova.ultime_chiavi.includes('p-buona|allergeni-mancano'));
+  assert.ok(cieche.memoria_nuova.ultime_chiavi.some((k) => k === 'p-buona|allergeni-mancano' || k.startsWith('p-buona|allergeni-mancano|')));
 });
 
 test('collaudo 1 · una foto con errore di rete: la foto rotta di ieri resta aperta', async () => {
   const statico = {};
   await gira({ statico, teste: { [foto(1)]: [404, 'application/json', 80, 'x'] } });
-  assert.ok(statico.ultime_chiavi.includes('p-buona|foto-rotta'));
+  assert.ok(statico.ultime_chiavi.some((k) => k === 'p-buona|foto-rotta' || k.startsWith('p-buona|foto-rotta|')));
   const rete = await gira({ statico, teste: { [foto(1)]: 'rete' } });
   assert.equal(rete.risolte.length, 0);
-  assert.ok(rete.portate.includes('p-buona|foto-rotta'));
+  assert.ok(rete.portate.some((k) => k === 'p-buona|foto-rotta' || k.startsWith('p-buona|foto-rotta|')));
 });
 
 test('collaudo 1 · lettura parziale dei prodotti: una scheda non arrivata non è «risolta»', async () => {
@@ -368,7 +368,7 @@ test('collaudo 1 · lettura parziale dei prodotti: una scheda non arrivata non �
   await gira({ prodotti: [buona({ stock: 0 }), buona({ id: 'p2', stock: 0 })], statico });
   const parziale = [{ json: { statusCode: 206, headers: { 'content-range': '0-0/2' }, body: [buona({ stock: 0 })] } }];
   const r = await gira({ statico, letture: { prodotti: parziale } });
-  assert.ok(r.portate.includes('p2|in-vendita-senza-scorte'));
+  assert.ok(r.portate.some((k) => k === 'p2|in-vendita-senza-scorte' || k.startsWith('p2|in-vendita-senza-scorte|')));
   assert.equal(r.risolte.length, 0);
 });
 

@@ -9,6 +9,11 @@ if (risposta.error !== undefined || risposta.ok === false) {
   const motivo = typeof risposta.error === 'object' && risposta.error ? (risposta.error.message || JSON.stringify(risposta.error)) : String(risposta.error ?? risposta.description ?? 'risposta senza esito');
   throw new Error(`Telegram non ha preso il messaggio del controllo delle schede (${String(motivo).slice(0, 160)}): la memoria resta com'era, domani riprova.`);
 }
+// Una risposta senza il numero del messaggio non prova che sia arrivato (collaudo 2): meglio ripetere domani.
+const idMessaggio = risposta.message_id ?? (risposta.result && risposta.result.message_id);
+if (idMessaggio === undefined || idMessaggio === null) {
+  throw new Error('Telegram ha risposto senza il numero del messaggio: non è sicuro che sia arrivato. La memoria resta com\'era, domani riprova.');
+}
 const nuova = $('Controlla le schede').first().json.memoria_nuova;
 if (!nuova || typeof nuova !== 'object') throw new Error('Il controllo delle schede non ha preparato la memoria nuova: niente da ricordare.');
 Object.assign($getWorkflowStaticData('global'), nuova);

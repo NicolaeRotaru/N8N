@@ -54,6 +54,8 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
       ['MAX_FOTO', 500], ['FOTO_MIN_KB', 15], ['FOTO_MAX_MB', 8],
       // Oltre questo prezzo un alimento è «da controllare»: un errore di battitura (2,05 → 205) si vede subito.
       ['PREZZO_ALTO_ALIMENTI', 200],
+      // Per zittire un falso allarme: «id-prodotto|regola» (o il solo id), separati da virgole. Vuoto = nessuno.
+      ['IGNORA', ''],
     ], pos(1)),
   );
   vai('Ogni mattina alle 7:20', 'Config');
@@ -97,7 +99,7 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, vero 
       '',
       "**Cosa fa.** Ogni mattina alle 7:20 legge dal database di MyCity (solo lettura) tutte le schede prodotto, apre ogni foto (solo l'intestazione) e controlla che tutto combaci: nome, prezzo (anche quello scritto nel nome), prezzo barrato, descrizione, foto rotte o doppie o uguali in due schede, categoria, scorte, varianti. Per gli alimenti: allergeni, ingredienti, peso, marca, conservazione, e se combaciano fra loro (latte negli ingredienti e allergeni che non lo dicono, «vegano» col latte, peso del nome diverso dal campo peso).",
       '',
-      "**Quando scrive.** Solo se qualcosa è cambiato dall'ultimo controllo, più un riepilogo il lunedì se restano problemi. Solo con MODALITA = vero. Di notte (SILENZIO) sta zitto.",
+      "**Quando scrive.** Solo se qualcosa è cambiato dall'ultimo controllo (anche una fonte che non si legge più), più un riepilogo il lunedì se restano problemi. I problemi nuovi sono sempre in cima, per nome. Solo con MODALITA = vero. Di notte (SILENZIO) sta zitto, al massimo per un giorno. Un falso allarme si zittisce in Config, alla voce IGNORA.",
       '',
       "**Regole.** Nessuna IA, nessuna scrittura sul sito. Una tabella che non si legge è «non controllata», mai «a posto», e un problema già visto resta aperto finché non si ricontrolla davvero. La memoria si aggiorna dopo che Telegram ha preso il messaggio (nodo «Ricorda»). Ogni esecuzione si salva: l'elenco intero dei problemi è lì.",
       '',
