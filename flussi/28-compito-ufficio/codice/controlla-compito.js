@@ -47,7 +47,9 @@ if (b.allegati !== undefined && b.allegati !== null) {
   if (b.allegati.length > MAX_ALLEGATI) return no(`al massimo ${MAX_ALLEGATI} allegati per compito`);
   for (const a of b.allegati) {
     const x = a && typeof a === 'object' ? a : {};
-    const nome = testo(x.nome).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 120);
+    // Una riga sola, senza caratteri di controllo (anche «C1»), a capo speciali, segni invisibili che girano la scrittura
+    // e senza le virgolette «» che chiudono il nome nella riga per l'AD (collaudo del 10/12/2026).
+    const nome = testo(x.nome).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/[«»]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!nome) return no('un allegato non ha il nome');
     if (x.tipo === 'testo') {
       if (typeof x.contenuto !== 'string' || !x.contenuto.trim()) return no(`l'allegato «${nome}» è vuoto`);
