@@ -10,6 +10,10 @@
 //
 // MODALITA «prova» (di serie): calcola, NON accende l'AD (lavoro con «non_mandare») e non manda niente.
 //
+// Dal 10/12/2026 (Nicola: «sì, attacca il 98 al flusso dei numeri») alle 6 chiede anche la salute di n8n al
+// flusso 98 e la mette in fondo al piano del mattino, come faceva il 17 alle 8:10. Con --manda il 98 si
+// collega solo se su n8n legge con una chiave vera: senza chiave il 25 resta com'era e lo dice.
+//
 // Uso: N8N_API_KEY=… node flussi/25-numeri-mattino-sera/costruisci.mjs [--manda] [--vero] [--marketplace <id>] [--scrivi <path>]
 
 import { randomUUID } from 'node:crypto';
@@ -18,6 +22,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nodoConfig, letturaSupabase, condizione, nodoTelegram, nodoChiediAllAD, impostazioni, controllaBase, principaleComune } from '../comune.mjs';
 import { LETTURE } from '../17-analisi-marketplace/costruisci.mjs';
+import { NOME_98, haChiaveVera } from '../98-salute-n8n/costruisci.mjs';
+import { trovaFlusso } from '../nomi.mjs';
 
 // Il nome resta quello di prima: su n8n il flusso si ritrova per nome, cambiarlo ne farebbe un secondo.
 export const NOME_25 = '25 · Numeri del mattino e della sera';
@@ -27,11 +33,14 @@ export const QUANDO_VENERDI = '0 15 * * 5';
 export const TRIGGER_GIORNO = 'Alle 6, alle 12 e alle 18';
 // Il nome lo legge «Prepara il lavoro» ($('Il venerdì alle 15').isExecuted): si cambia insieme.
 export const TRIGGER_VENERDI = 'Il venerdì alle 15';
+// Il nome lo legge «Componi il messaggio» ($('Chiedi la salute di n8n').isExecuted): si cambia insieme.
+export const SALUTE_N8N = 'Chiedi la salute di n8n';
+export const E_MATTINO = 'È il mattino?';
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (nome) => readFileSync(join(QUI, 'codice', nome), 'utf8');
 const calcolo17 = () => readFileSync(join(QUI, '..', '17-analisi-marketplace', 'codice', 'calcola-numeri.js'), 'utf8');
 
-export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chiedi, vero = false } = {}) {
+export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chiedi, salute, vero = false } = {}) {
   const pos = (i, riga = 0) => [i * 220, riga * 200];
   const nodi = [];
   const collega = {};
@@ -78,8 +87,24 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chied
   vai('Calcola i numeri', 'Prepara il lavoro');
   nodi.push(nodoChiediAllAD('Chiedi il testo all’AD', chiedi, pos(i++)));
   vai('Prepara il lavoro', 'Chiedi il testo all’AD');
+  // La salute di n8n (flusso 98) solo alle 6, e DOPO l'AD: «Chiedi all'AD» passa al sotto-flusso quello che riceve,
+  // e col 98 davanti riceverebbe la salute al posto del lavoro. Se il 98 si guasta il messaggio parte lo stesso.
+  if (salute) {
+    nodi.push({ id: randomUUID(), name: E_MATTINO, type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(i, -1),
+      parameters: condizione("={{ $('Prepara il lavoro').first().json.dati.momento === 'mattino' }}") });
+    // alwaysOutputData: se il 98 rendesse zero elementi, il messaggio partirebbe lo stesso (e direbbe che il 98 non ha risposto).
+    nodi.push({ id: randomUUID(), name: SALUTE_N8N, type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.3, position: pos(i++, -2),
+      onError: 'continueRegularOutput', alwaysOutputData: true,
+      parameters: { source: 'database', workflowId: { __rl: true, mode: 'id', value: salute, cachedResultName: NOME_98 },
+        workflowInputs: { mappingMode: 'defineBelow', value: {}, matchingColumns: [], schema: [], attemptToConvertTypes: false, convertFieldsToString: true },
+        mode: 'once', options: { waitForSubWorkflow: true } } });
+    vai('Chiedi il testo all’AD', E_MATTINO);
+    vai(E_MATTINO, SALUTE_N8N, 'Componi il messaggio');
+    vai(SALUTE_N8N, 'Componi il messaggio');
+  } else {
+    vai('Chiedi il testo all’AD', 'Componi il messaggio');
+  }
   nodi.push({ id: randomUUID(), name: 'Componi il messaggio', type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(i++), parameters: { jsCode: codice('componi.js') } });
-  vai('Chiedi il testo all’AD', 'Componi il messaggio');
   nodi.push({ id: randomUUID(), name: 'Da mandare?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(i++),
     parameters: condizione("={{ $('Componi il messaggio').first().json.manda === true }}") });
   vai('Componi il messaggio', 'Da mandare?');
@@ -93,14 +118,31 @@ export function costruisci({ telegram, chatId, marketplace, errorWorkflow, chied
       '',
       "**MODALITA.** In «prova» calcola ma non accende l'AD e non manda niente. «vero» per accenderlo.",
       '',
+      "**Salute di n8n.** Alle 6 chiede al 98 quali flussi girano e la mette in fondo al piano del mattino. Il 98 si collega solo quando ha la sua chiave «n8n - API (lettura)».",
+      '',
       '**Generato** da `N8N/flussi/25-numeri-mattino-sera/costruisci.mjs`: il calcolo è quello del 17, si cambia lì.',
     ].join('\n') } });
   return { name: NOME_25, nodes: nodi, connections: collega, settings: impostazioni(errorWorkflow) };
 }
 
-export const controlla = (w) => controllaBase(w);
+// La salute di n8n è facoltativa: «Componi il messaggio» la cerca dentro un try, anche quando il nodo non c'è.
+export const controlla = (w) => controllaBase(w).filter((p) => !p.includes(`cita «${SALUTE_N8N}»`));
+
+/** L'id del 98 da chiamare: solo se su n8n c'è e legge con una chiave vera, altrimenti nessuno. */
+export function saluteDa(elenco) {
+  const f98 = trovaFlusso(elenco || [], NOME_98);
+  return f98 && haChiaveVera(f98) ? f98.id : undefined;
+}
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  principaleComune(process.argv.slice(2), { nome: '25', costruisci, controlla, conMarketplace: true, famiglia: '2x marketplace' })
+  const conSalute = (pezzi) => {
+    if (!pezzi.elenco) return costruisci(pezzi);
+    const salute = saluteDa(pezzi.elenco);
+    console.log(salute
+      ? `Il 98 ha la sua chiave: alle 6 il 25 chiede la salute di n8n.`
+      : `Il 98 non c'è o non ha ancora la chiave «n8n - API (lettura)»: il 25 parte senza la salute di n8n.`);
+    return costruisci({ ...pezzi, salute });
+  };
+  principaleComune(process.argv.slice(2), { nome: '25', costruisci: conSalute, controlla, conMarketplace: true, famiglia: '2x marketplace' })
     .catch((e) => { console.error(e.message); process.exit(1); });
 }

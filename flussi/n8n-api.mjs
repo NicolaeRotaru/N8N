@@ -74,6 +74,18 @@ export const accendi = (id) => chiama('POST', `/workflows/${encodeURIComponent(i
 export const spegni = (id) => chiama('POST', `/workflows/${encodeURIComponent(id)}/deactivate`);
 export const creaCredenziale = (nome, tipo, dati) => chiama('POST', '/credentials', { name: nome, type: tipo, data: dati });
 
+/** Le credenziali dell'istanza, senza segreti: [{ id, name, type }]. Serve a trovarne una per nome. */
+export async function elencoCredenziali() {
+  const tutte = [];
+  let cursore = '';
+  do {
+    const pagina = await chiama('GET', `/credentials?limit=250${cursore ? `&cursor=${encodeURIComponent(cursore)}` : ''}`);
+    tutte.push(...(pagina.data || []).map((c) => ({ id: c.id, name: c.name, type: c.type })));
+    cursore = pagina.nextCursor || '';
+  } while (cursore);
+  return tutte;
+}
+
 /** Le etichette di famiglia («2x marketplace», «9x sistema»…), per nome. Quelle che non ci sono si saltano. */
 export async function etichetta(id, nomi) {
   const tutte = (await chiama('GET', '/tags?limit=250')).data || [];
