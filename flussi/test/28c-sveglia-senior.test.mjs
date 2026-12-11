@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { eseguiCodice } from './esegui-codice.mjs';
 import { percorri } from './percorri-flusso.mjs';
-import { costruisci, controlla, NOME_28C, QUANDO_SVEGLIA, OROLOGIO, PREPARA, CHIAMATA, ESITO, FERMA } from '../28c-sveglia-senior/costruisci.mjs';
+import { costruisci, controlla, NOME_28C, QUANDO_SVEGLIA, OROLOGIO, PREPARA, CHIAMATA, ESITO, FERMA, FALLITI, N8N_URL } from '../28c-sveglia-senior/costruisci.mjs';
+import { CREDENZIALE_N8N } from '../98-salute-n8n/costruisci.mjs';
 import { NOME_SEGRETO_28, PANNELLO_URL } from '../28-compito-ufficio/costruisci.mjs';
 import { NOMI } from '../nomi.mjs';
 
@@ -59,7 +60,8 @@ test('la chiamata: POST alla porta della sveglia, col segreto del 28, senza rite
   assert.deepEqual(n.parameters.options.response.response, { fullResponse: true, neverError: true });
   assert.equal(n.onError, 'continueRegularOutput');
   assert.notEqual(n.retryOnFail, true);
-  assert.deepEqual(w.connections.Config.main[0].map((c) => c.node), [PREPARA]);
+  assert.deepEqual(w.connections.Config.main[0].map((c) => c.node), [FALLITI]);
+  assert.deepEqual(w.connections[FALLITI].main[0].map((c) => c.node), [PREPARA]);
   assert.deepEqual(w.connections[PREPARA].main[0].map((c) => c.node), [CHIAMATA]);
   assert.deepEqual(w.connections[CHIAMATA].main[0].map((c) => c.node), [ESITO]);
 });
@@ -71,9 +73,11 @@ test('il corpo: prova finché MODALITA non è «vero»; un valore vuoto o storto
   for (const MODALITA of ['vero', ' Vero ', 'VERO']) assert.equal((await corpoDa({ MODALITA, SENIOR: '' })).prova, false, MODALITA);
   // Il Config di serie, nel flusso costruito: parte una prova, senza «senior».
   const r = await giro(costruisci(finti), BUONA, {});
-  assert.equal(r.chiamate.length, 1);
-  assert.deepEqual(r.chiamate[0].corpo, { prova: true });
-  assert.equal(r.chiamate[0].url, `${PANNELLO_URL}/api/ufficio/sveglia`);
+  assert.equal(r.chiamate.length, 2, 'la lettura dei flussi in errore e la sveglia');
+  assert.deepEqual([r.chiamate[0].nodo, r.chiamate[0].metodo], [FALLITI, 'GET']);
+  const sveglia = r.chiamate.find((c) => c.nodo === CHIAMATA);
+  assert.deepEqual(sveglia.corpo, { prova: true }, 'una lettura che non dà esecuzioni non aggiunge segnali');
+  assert.equal(sveglia.url, `${PANNELLO_URL}/api/ufficio/sveglia`);
 });
 
 test('il corpo: SENIOR vuoto non manda niente; «tutti» da solo vale tutti; altrimenti un elenco di nomi', async () => {
@@ -103,7 +107,7 @@ test('la porta risponde bene: riassume scelti e scartati, niente al 99 e niente 
   const giroBuono = await giro(costruisci(finti), BUONA, {});
   assert.equal(giroBuono.errore, null);
   assert.deepEqual(giroBuono.messaggi, []);
-  assert.deepEqual(giroBuono.eseguiti, [PREPARA, CHIAMATA, ESITO, 'Guasto nuovo?', 'Da dire a Nicola?']);
+  assert.deepEqual(giroBuono.eseguiti, [FALLITI, PREPARA, CHIAMATA, ESITO, 'Guasto nuovo?', 'Da dire a Nicola?']);
 });
 
 test('gli errori veri vanno al 99: 5xx, 4xx, nessuna risposta, una pagina, un corpo che non si legge, un 200 senza ok', async () => {
@@ -174,4 +178,75 @@ test('i controlli fermano un 28c storto', () => {
   assert.ok(storto((w) => { nodo(w, 'Config').parameters.assignments.assignments.find((a) => a.name === 'PANNELLO_URL').value = 'https://altro.esempio/x'; }).some((p) => /PANNELLO_URL/.test(p)));
   assert.ok(storto((w) => { w.active = true; }).some((p) => /nasce acceso/.test(p)));
   assert.ok(controlla(costruisci({ ...finti, segreto: undefined })).some((p) => /credenziale/.test(p)));
+});
+
+// ---------- L'INGRESSO UNICO (11/12/2026): i flussi n8n in errore ----------
+// ROSSE SUL CODICE VECCHIO: il 28c non leggeva le esecuzioni, e un flusso fermo in errore non lo sapeva nessun senior.
+
+const ADESSO = '2026-12-11T09:00:00.000Z';
+const esecuzione = (id, workflowId, ora, extra = {}) => ({ id, workflowId, status: 'error', mode: 'trigger', startedAt: ora, stoppedAt: ora, ...extra });
+const corpoCon = async (lettura, Config = {}) => (await eseguiCodice(PREPARA_JS, { nodi: { Config: [{ json: { MODALITA: 'prova', SENIOR: '', ORE_FALLITI: 24, ESCLUDI_FLUSSI: 'wf28', ...Config } }], [FALLITI]: [{ json: lettura }] }, adesso: ADESSO }))[0].json.corpo;
+
+test('flussi in errore: un segnale per operatore-automazioni, con la firma che cambia solo con un errore nuovo', async () => {
+  const dati = { data: [
+    esecuzione('901', 'wfB', '2026-12-11T08:30:00.000Z'),
+    esecuzione('880', 'wfB', '2026-12-11T06:00:00.000Z'),
+    esecuzione('870', 'wfA', '2026-12-10T20:00:00.000Z'),
+    esecuzione('700', 'wfC', '2026-12-09T20:00:00.000Z'),
+    esecuzione('905', 'wfD', '2026-12-11T08:40:00.000Z', { mode: 'manual' }),
+    esecuzione('906', 'wf28', '2026-12-11T08:41:00.000Z'),
+  ] };
+  const c = await corpoCon(risposta(200, dati));
+  assert.equal(c.segnali.length, 1);
+  const s = c.segnali[0];
+  assert.equal(s.id, 'flusso-in-errore');
+  assert.equal(s.colore, 'giallo');
+  assert.equal(s.firma, 'wfA:870|wfB:901', 'fuori le prove a mano, il 28 e gli errori oltre le 24 ore');
+  assert.match(s.titolo, /^2 flussi n8n hanno esecuzioni finite in errore nelle ultime 24 ore$/);
+  assert.match(s.cosa_fare, /flusso wfB: 2 in errore, l'ultima il 11\/12, 09:30 \(esecuzione 901\)/);
+  assert.ok(s.cosa_fare.length <= 400 && s.firma.length <= 500);
+  // Lo stesso errore letto di nuovo dà la stessa firma; uno nuovo la cambia.
+  assert.equal((await corpoCon(risposta(200, dati))).segnali[0].firma, s.firma);
+  const nuovo = { data: [esecuzione('950', 'wfB', '2026-12-11T08:55:00.000Z'), ...dati.data] };
+  assert.equal((await corpoCon(risposta(200, nuovo))).segnali[0].firma, 'wfA:870|wfB:950');
+});
+
+test('flussi in errore: senza chiave, con una lettura storta o senza errori, nessun segnale e la sveglia gira come prima', async () => {
+  for (const lettura of [
+    risposta(401, { message: 'unauthorized' }),
+    risposta(200, '<html>pagina</html>'),
+    risposta(200, { data: 'non un elenco' }),
+    risposta(200, { data: [] }),
+    { error: { message: 'Credential not found' } },
+    risposta(200, { data: [esecuzione('1', 'wf 28; rm', '2026-12-11T08:30:00.000Z'), esecuzione('x"y', 'wfA', '2026-12-11T08:30:00.000Z')] }),
+  ]) {
+    assert.deepEqual(await corpoCon(lettura), { prova: true }, JSON.stringify(lettura).slice(0, 80));
+  }
+  // Il passo della lettura non c'è (un flusso vecchio): il corpo resta quello di prima.
+  assert.deepEqual(await corpoDa({ MODALITA: 'prova', SENIOR: '' }), { prova: true });
+});
+
+test('flussi in errore: il segnale arriva alla porta della sveglia nel giro intero del flusso', async () => {
+  const w = costruisci({ ...finti, escludi: 'wf28', credenzialeN8n: { id: 'cred-n8n', name: CREDENZIALE_N8N.name } });
+  assert.deepEqual(controlla(w), []);
+  const f = w.nodes.find((n) => n.name === FALLITI);
+  assert.deepEqual(f.credentials.httpHeaderAuth, { id: 'cred-n8n', name: CREDENZIALE_N8N.name });
+  assert.equal(voci(w).ESCLUDI_FLUSSI, 'wf28');
+  assert.equal(voci(w).N8N_URL, N8N_URL);
+  const r = await percorri(w, {
+    da: 'Config', uscite: { Config: [{ json: voci(w) }] }, adesso: ADESSO,
+    rispondi: (c) => (c.nodo === FALLITI ? risposta(200, { data: [esecuzione('901', 'wfB', '2026-12-11T08:30:00.000Z')] }) : BUONA),
+  });
+  assert.equal(r.errore, null);
+  assert.equal(r.chiamate[0].url, `${N8N_URL}/api/v1/executions?status=error&limit=100`);
+  assert.deepEqual(r.chiamate[1].corpo.segnali.map((x) => [x.id, x.firma]), [['flusso-in-errore', 'wfB:901']]);
+  // Senza la chiave vera porta il segnaposto del 98: il controllo lo lascia passare, come per il 98.
+  assert.deepEqual(costruisci(finti).nodes.find((n) => n.name === FALLITI).credentials.httpHeaderAuth, CREDENZIALE_N8N);
+  // Il controllo ferma una lettura che scrive o che usa un'altra chiave.
+  const storto = costruisci(finti);
+  storto.nodes.find((n) => n.name === FALLITI).parameters.method = 'POST';
+  assert.ok(controlla(storto).some((x) => /non è una lettura/.test(x)));
+  const altra = costruisci(finti);
+  altra.nodes.find((n) => n.name === FALLITI).credentials.httpHeaderAuth = { id: 'x', name: NOME_SEGRETO_28 };
+  assert.ok(controlla(altra).some((x) => /chiave di lettura/.test(x)));
 });

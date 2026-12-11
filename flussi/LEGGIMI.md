@@ -387,6 +387,19 @@ prova. Se l'hai cambiato su n8n, va riscritto dopo.
 N8N_API_KEY=… node flussi/28c-sveglia-senior/costruisci.mjs --manda   # prende la credenziale dal 28; tiene la MODALITA del 28c vivo
 ```
 
+**I flussi n8n finiti in errore (dall'11/12/2026).** Nicola, 11/12: «così è sicuro che ogni cosa che cambia viene
+subito notata». Prima del giro, il nodo «Leggi i giri falliti» chiede a n8n le esecuzioni finite in errore
+(`GET /api/v1/executions?status=error`, sola lettura) con la credenziale «n8n - API (lettura)», la stessa del 98.
+Se un flusso ha un errore nelle ultime `ORE_FALLITI` ore (di serie 24), il corpo per il Pannello porta **un** segnale
+`flusso-in-errore`, giallo, e il Pannello sveglia operatore-automazioni con i soliti tetti. Un esempio: il 25 fallisce
+alle 6:02, al giro delle 6:07 il segnale dice «flusso <id del 25>: 1 in errore, l'ultima il 11/12, 06:02». Porta
+l'id e non il nome, perché l'elenco delle esecuzioni di n8n non dà i nomi: operatore-automazioni lo ritrova. La firma del segnale
+è l'ultima esecuzione fallita di ogni flusso: lo stesso errore non sveglia due volte, un errore nuovo sì.
+Non si contano le prove a mano, il 28c stesso e i flussi in `ESCLUDI_FLUSSI` (con `--manda`, di serie il 28: un suo
+errore non deve fare una sveglia che passa di nuovo da lui). Senza la credenziale, o con una lettura che non riesce,
+il segnale non nasce e la sveglia gira come prima: niente si ferma. La credenziale si crea come scritto per il 98, e
+poi si ricarica anche il 28c.
+
 Le prove: `test/28c-sveglia-senior.test.mjs`. Il flusso cammina su risposte finte con `test/percorri-flusso.mjs`,
 che lo segue nodo per nodo come n8n.
 
@@ -588,7 +601,7 @@ prende con l'opzione `tieni` (prove: `test/ricarico-tiene-modalita.test.mjs`).
   numeri»); prima lo chiamava il 17 alle 8:10, che è spento. Vuole la credenziale «n8n - API (lettura)»
   (Header Auth `X-N8N-API-KEY`, chiave da Settings → n8n API): con `--manda` il 98 la trova per nome, e se
   non c'è si carica col segnaposto e lo dice. Il 25 lo collega solo quando il 98 su n8n ha la chiave vera:
-  creata la credenziale, si ricaricano **prima il 98 e poi il 25**, il 25 con `--vero`. Senza chiave il piano del mattino parte
+  creata la credenziale, si ricaricano **prima il 98 e poi il 25**, il 25 con `--vero`; poi il 28c, che con la stessa chiave legge i flussi in errore. Senza chiave il piano del mattino parte
   come prima; col 98 che non risponde lo dice fra le cose non misurate.
 - **23 · Mani del Pannello** — webhook `mycity-mani`: le azioni approvate nel Pannello dell'AD
   (`pannello/src/lib/mani-n8n.ts`) arrivano qui. **Un'azione 🔴 parte solo se firmata da Nicola**,
