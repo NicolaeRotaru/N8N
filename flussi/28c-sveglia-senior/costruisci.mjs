@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nodoConfig, condizione, nodoTelegram, impostazioni, controllaBase, pezziDaN8n, valoriDaTenere, mettiNelConfig } from '../comune.mjs';
 import { NOMI, trovaFlusso } from '../nomi.mjs';
 import { NOME_28, NOME_SEGRETO_28, PANNELLO_URL } from '../28-compito-ufficio/costruisci.mjs';
+import { CREDENZIALE_N8N, credenzialeDa } from '../98-salute-n8n/costruisci.mjs';
 
 export const NOME_28C = NOMI.svegliaSenior;
 /** Ai minuti 7, 22, 37 e 52 di ogni ora. Il fuso (Europe/Rome) è nelle impostazioni del flusso. */
@@ -35,10 +36,14 @@ export const PREPARA = 'Prepara la chiamata';
 export const CHIAMATA = 'Chiama la sveglia del Pannello';
 export const ESITO = "Com'è andata";
 export const FERMA = 'Manda il guasto al 99';
+/** Legge le esecuzioni finite in errore (ingresso unico, 11/12/2026), con la stessa chiave di lettura del 98. */
+export const FALLITI = 'Leggi i giri falliti';
+export const N8N_URL = 'https://n8n-shdy.sliplane.app';
 const QUI = dirname(fileURLToPath(import.meta.url));
 const codice = (f) => readFileSync(join(QUI, 'codice', f), 'utf8');
 
-export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = false } = {}) {
+export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = false, credenzialeN8n, escludi } = {}) {
+  const chiaveN8n = credenzialeN8n || CREDENZIALE_N8N;
   const pos = (i, riga = 0) => [i * 240, riga * 200];
   const nodi = [];
   const collega = {};
@@ -53,7 +58,19 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
       // Vuoto = il gruppo di prova del Pannello. «tutti», oppure nomi separati da virgola.
       ['SENIOR', ''],
       ['TELEGRAM_CHAT_ID', chatId || 'DA_IMPOSTARE'],
+      // I flussi n8n in errore: da dove si leggono, quante ore indietro, e quali flussi non contano (il 28: porta le sveglie).
+      ['N8N_URL', N8N_URL],
+      ['ORE_FALLITI', 24],
+      ['ESCLUDI_FLUSSI', escludi || ''],
     ], pos(1)),
+    // Sola lettura (GET) dell'API di n8n. Senza la chiave vera porta il segnaposto del 98: la lettura non riesce e la
+    // sveglia gira come prima, senza il segnale dei flussi in errore. Niente ritentativi: il giro dopo arriva fra 15 minuti.
+    { id: randomUUID(), name: FALLITI, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(2, 1),
+      executeOnce: true, onError: 'continueRegularOutput',
+      parameters: { method: 'GET', url: "={{ $('Config').first().json.N8N_URL }}/api/v1/executions?status=error&limit=100",
+        authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
+        options: { response: { response: { fullResponse: true, neverError: true } }, timeout: 15000 } },
+      credentials: { httpHeaderAuth: chiaveN8n } },
     { id: randomUUID(), name: PREPARA, type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(2), parameters: { jsCode: codice('prepara-sveglia.js') } },
     { id: randomUUID(), name: CHIAMATA, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(3),
       // Niente ritentativi: il giro dopo arriva fra 15 minuti, e due chiamate di fila potrebbero passare il tetto di uno
@@ -76,7 +93,8 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
   );
   vai(OROLOGIO, 'Config');
   vai('Avvia a mano', 'Config');
-  vai('Config', PREPARA);
+  vai('Config', FALLITI);
+  vai(FALLITI, PREPARA);
   vai(PREPARA, CHIAMATA);
   vai(CHIAMATA, ESITO);
   vai(ESITO, 'Guasto nuovo?');
@@ -93,6 +111,8 @@ export function costruisci({ telegram, chatId, errorWorkflow, segreto, vero = fa
       "**Prova e vero.** In prova il Pannello risponde chi sveglierebbe e non scrive niente. Un guasto della porta va al «99 · Avvisi errori» una volta sola, finché non torna a funzionare; quando torna, Nicola lo sa su Telegram.",
       '',
       `**Credenziale.** La stessa del 28: «${NOME_SEGRETO_28}», col valore di N8N_COMPITI_SEGRETO. Il Pannello deve avere la porta /api/ufficio/sveglia (ad-mycity, dal 10/12/2026): prima risponde 401 o 404.`,
+      '',
+      `**Flussi in errore.** «${FALLITI}» legge le esecuzioni finite in errore con la credenziale «${CREDENZIALE_N8N.name}» (la stessa del 98). Se un flusso ha un errore nuovo nelle ultime ORE_FALLITI ore, il Pannello sveglia operatore-automazioni. Senza la chiave non succede niente: la sveglia gira come prima. ESCLUDI_FLUSSI: gli id dei flussi da non contare (di serie il 28).`,
       '',
       '**Generato** da `N8N/flussi/28c-sveglia-senior/costruisci.mjs`: le modifiche vanno fatte lì.',
     ].join('\n') } });
@@ -117,6 +137,15 @@ export function controlla(w) {
   // Si sveglia davvero solo con MODALITA «vero»: vuota o storta, resta una prova. (La prova vera è nei test: qui si
   // ferma solo chi riscrive la regola al contrario.)
   if (!/\.trim\(\)\.toLowerCase\(\) !== 'vero'/.test(String(nodo(PREPARA)?.parameters?.jsCode))) problemi.push(`«${PREPARA}» può svegliare davvero senza MODALITA «vero»`);
+  // La lettura dei flussi in errore: solo GET, solo l'API di n8n del Config, solo con la chiave di lettura del 98.
+  const f = nodo(FALLITI);
+  if (!f) problemi.push(`manca «${FALLITI}»`);
+  else {
+    if ((f.parameters.method || 'GET') !== 'GET') problemi.push(`«${FALLITI}» non è una lettura`);
+    if (!String(f.parameters.url).startsWith("={{ $('Config').first().json.N8N_URL }}/api/v1/executions?")) problemi.push(`«${FALLITI}» non legge le esecuzioni dall'n8n del Config`);
+    if (f.credentials?.httpHeaderAuth?.name !== CREDENZIALE_N8N.name) problemi.push(`«${FALLITI}» non usa la chiave di lettura «${CREDENZIALE_N8N.name}»`);
+    if (f.onError !== 'continueRegularOutput' || f.retryOnFail) problemi.push(`«${FALLITI}» deve lasciar girare la sveglia anche se non legge, senza ritentare`);
+  }
   const orologio = nodo(OROLOGIO)?.parameters?.rule?.interval?.[0];
   if (orologio?.field !== 'cronExpression' || orologio?.expression !== QUANDO_SVEGLIA) problemi.push('la sveglia non gira ai minuti 7, 22, 37 e 52');
   if (w.settings?.timezone !== 'Europe/Rome') problemi.push("l'orologio non è sull'ora di Piacenza");
@@ -145,7 +174,20 @@ async function principale(argv) {
     // La credenziale è quella del 28: la stessa chiave che il Pannello controlla su tutte le porte di n8n.
     const del28 = trovaFlusso(p.elenco, NOME_28)?.nodes?.find((x) => x.type === 'n8n-nodes-base.webhook')?.credentials?.httpHeaderAuth?.id;
     if (!pezzi.segreto && !del28) throw new Error(`Non trovo la credenziale «${NOME_SEGRETO_28}» nel «${NOME_28}»: passa --segreto <id>.`);
-    pezzi = { ...pezzi, ...p, segreto: pezzi.segreto || del28 };
+    // La chiave di lettura del 98, cercata per nome: se Nicola non l'ha ancora creata, resta il segnaposto e lo si dice.
+    // Un elenco che non si legge (chiave senza quel permesso, n8n vecchio) non ferma il ricarico della sveglia.
+    let credenzialeN8n = null;
+    try {
+      credenzialeN8n = credenzialeDa(await api.elencoCredenziali());
+      console.log(credenzialeN8n
+        ? `Credenziale «${CREDENZIALE_N8N.name}» trovata: il 28c legge i flussi in errore.`
+        : `La credenziale «${CREDENZIALE_N8N.name}» non c'è ancora: il 28c si carica senza leggere i flussi in errore.`);
+    } catch (e) {
+      console.log(`Non riesco a leggere le credenziali di n8n (${String(e.message || e).slice(0, 120)}): il 28c si carica senza leggere i flussi in errore.`);
+    }
+    // Il 28 porta le sveglie all'AD: un suo errore non deve fare una sveglia che passa di nuovo da lui.
+    const id28 = trovaFlusso(p.elenco, NOME_28)?.id;
+    pezzi = { ...pezzi, ...p, segreto: pezzi.segreto || del28, credenzialeN8n: credenzialeN8n || undefined, escludi: id28 ? String(id28) : '' };
   }
   let w = costruisci({ ...pezzi, vero: argv.includes('--vero') });
   if (api) {
