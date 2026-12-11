@@ -397,7 +397,7 @@ l'id e non il nome, perché l'elenco delle esecuzioni di n8n non dà i nomi: ope
 è l'elenco dei flussi rotti, senza l'id dell'esecuzione: un flusso che fallisce a ogni giro resta lo stesso guasto e
 sveglia una volta al giorno, un flusso nuovo che si rompe cambia la firma e sveglia (dopo le 2 ore del Pannello). Il
 collaudo dell'11/12 ha misurato perché: con l'id dell'ultima esecuzione nella firma, lo stesso guasto si prendeva 3
-sveglie gialle su 3 al giorno. Non si contano le prove e le riprese a mano (mode «manual» e «retry»), il 28c stesso e i flussi in `ESCLUDI_FLUSSI` (con `--manda`, di serie il 28: un suo
+sveglie gialle su 3 al giorno. Il prezzo di questa scelta: se un flusso viene riparato e si rompe di nuovo lo stesso giorno, la firma è la stessa e la sveglia arriva al giro dopo le 24 ore, cioè fino a quasi un giorno dopo (il ricollaudo dell'11/12: rotto alle 8:00, riparato, di nuovo rotto alle 15:00, sveglia alle 8:07 del giorno dopo). Il 99 avvisa comunque Nicola a ogni errore. Non si contano le prove e le riprese a mano (mode «manual» e «retry»), il 28c stesso e i flussi in `ESCLUDI_FLUSSI` (con `--manda`, di serie il 28: un suo
 errore non deve fare una sveglia che passa di nuovo da lui). Senza la credenziale, o con una lettura che non riesce,
 il segnale non nasce e la sveglia gira come prima: niente si ferma. La credenziale si crea come scritto per il 98, e
 poi si ricarica anche il 28c.
