@@ -13,7 +13,7 @@ import { ASPETTA } from '../chiedi-all-ad/costruisci.mjs';
 const leggi = (nome) => readFileSync(new URL(`../chiedi-all-ad/codice/${nome}`, import.meta.url), 'utf8');
 const PREPARA = leggi('prepara-lavoro.js');
 const COMPONI = leggi('componi-risposta.js');
-const CFG = { MODALITA: 'vero', ROUTINE_ID: 'trig_x', TETTO_GIORNO: 40, TETTO_ORA: 25 };
+const CFG = { MODALITA: 'vero', ROUTINE_ID: 'trig_x', TETTO_ORA: 25 };
 const lavoro = (extra = {}) => ({ json: { flusso: 'F', compito: 'fai', dati: { a: 1 }, ...extra } });
 const prepara = (lavori, { cfg = CFG, statico = {} } = {}) => eseguiCodice(PREPARA, { nodi: { Config: [{ json: cfg }], 'Da un altro flusso': lavori }, statico });
 const daAD = (prep, body, statico) => eseguiCodice(COMPONI, { input: [{ json: { body } }], nodi: { 'Prepara il lavoro': [prep], [ASPETTA]: [{ json: {} }] }, statico });
@@ -86,8 +86,8 @@ test('una risposta ostile non fa cadere il sotto-flusso', async () => {
   assert.ok(b.json.avvisi.every((x) => typeof x === 'string'));
 });
 
-test('tetti a zero fermano tutto; lavori di flussi diversi o troppo pesanti in byte non partono', async () => {
-  const [zero] = await prepara([lavoro()], { cfg: { ...CFG, TETTO_GIORNO: 0 } });
+test('il tetto all\'ora a zero ferma tutto; lavori di flussi diversi o troppo pesanti in byte non partono', async () => {
+  const [zero] = await prepara([lavoro()], { cfg: { ...CFG, TETTO_ORA: 0 } });
   assert.equal(zero.json.azione, 'errore');
   const [misti] = await prepara([lavoro({ flusso: 'A' }), lavoro({ flusso: 'B' })]);
   assert.match(misti.json.errore, /flussi diversi/);
