@@ -394,8 +394,10 @@ Se un flusso ha un errore nelle ultime `ORE_FALLITI` ore (di serie 24), il corpo
 `flusso-in-errore`, giallo, e il Pannello sveglia operatore-automazioni con i soliti tetti. Un esempio: il 25 fallisce
 alle 6:02, al giro delle 6:07 il segnale dice «flusso <id del 25>: 1 in errore, l'ultima il 11/12, 06:02». Porta
 l'id e non il nome, perché l'elenco delle esecuzioni di n8n non dà i nomi: operatore-automazioni lo ritrova. La firma del segnale
-è l'ultima esecuzione fallita di ogni flusso: lo stesso errore non sveglia due volte, un errore nuovo sì.
-Non si contano le prove a mano, il 28c stesso e i flussi in `ESCLUDI_FLUSSI` (con `--manda`, di serie il 28: un suo
+è l'elenco dei flussi rotti, senza l'id dell'esecuzione: un flusso che fallisce a ogni giro resta lo stesso guasto e
+sveglia una volta al giorno, un flusso nuovo che si rompe cambia la firma e sveglia (dopo le 2 ore del Pannello). Il
+collaudo dell'11/12 ha misurato perché: con l'id dell'ultima esecuzione nella firma, lo stesso guasto si prendeva 3
+sveglie gialle su 3 al giorno. Non si contano le prove e le riprese a mano (mode «manual» e «retry»), il 28c stesso e i flussi in `ESCLUDI_FLUSSI` (con `--manda`, di serie il 28: un suo
 errore non deve fare una sveglia che passa di nuovo da lui). Senza la credenziale, o con una lettura che non riesce,
 il segnale non nasce e la sveglia gira come prima: niente si ferma. La credenziale si crea come scritto per il 98, e
 poi si ricarica anche il 28c.

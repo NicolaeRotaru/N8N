@@ -187,7 +187,7 @@ const ADESSO = '2026-12-11T09:00:00.000Z';
 const esecuzione = (id, workflowId, ora, extra = {}) => ({ id, workflowId, status: 'error', mode: 'trigger', startedAt: ora, stoppedAt: ora, ...extra });
 const corpoCon = async (lettura, Config = {}) => (await eseguiCodice(PREPARA_JS, { nodi: { Config: [{ json: { MODALITA: 'prova', SENIOR: '', ORE_FALLITI: 24, ESCLUDI_FLUSSI: 'wf28', ...Config } }], [FALLITI]: [{ json: lettura }] }, adesso: ADESSO }))[0].json.corpo;
 
-test('flussi in errore: un segnale per operatore-automazioni, con la firma che cambia solo con un errore nuovo', async () => {
+test('flussi in errore: un segnale per operatore-automazioni, con la firma che cambia solo quando si rompe un flusso nuovo', async () => {
   const dati = { data: [
     esecuzione('901', 'wfB', '2026-12-11T08:30:00.000Z'),
     esecuzione('880', 'wfB', '2026-12-11T06:00:00.000Z'),
@@ -195,20 +195,30 @@ test('flussi in errore: un segnale per operatore-automazioni, con la firma che c
     esecuzione('700', 'wfC', '2026-12-09T20:00:00.000Z'),
     esecuzione('905', 'wfD', '2026-12-11T08:40:00.000Z', { mode: 'manual' }),
     esecuzione('906', 'wf28', '2026-12-11T08:41:00.000Z'),
+    esecuzione('907', 'wfE', '2026-12-11T08:42:00.000Z', { mode: 'retry' }),
   ] };
   const c = await corpoCon(risposta(200, dati));
   assert.equal(c.segnali.length, 1);
   const s = c.segnali[0];
   assert.equal(s.id, 'flusso-in-errore');
   assert.equal(s.colore, 'giallo');
-  assert.equal(s.firma, 'wfA:870|wfB:901', 'fuori le prove a mano, il 28 e gli errori oltre le 24 ore');
+  assert.equal(s.firma, 'wfA|wfB', 'fuori le prove e le riprese a mano, il 28 e gli errori oltre le 24 ore');
   assert.match(s.titolo, /^2 flussi n8n hanno esecuzioni finite in errore nelle ultime 24 ore$/);
   assert.match(s.cosa_fare, /flusso wfB: 2 in errore, l'ultima il 11\/12, 09:30 \(esecuzione 901\)/);
   assert.ok(s.cosa_fare.length <= 400 && s.firma.length <= 500);
-  // Lo stesso errore letto di nuovo dà la stessa firma; uno nuovo la cambia.
+  // Lo stesso errore letto di nuovo dà la stessa firma.
   assert.equal((await corpoCon(risposta(200, dati))).segnali[0].firma, s.firma);
-  const nuovo = { data: [esecuzione('950', 'wfB', '2026-12-11T08:55:00.000Z'), ...dati.data] };
-  assert.equal((await corpoCon(risposta(200, nuovo))).segnali[0].firma, 'wfA:870|wfB:950');
+  // Lo stesso flusso che fallisce di nuovo al giro dopo resta lo stesso guasto: stessa firma, nessuna sveglia in più
+  // (collaudo dell'11/12: con l'id dell'esecuzione nella firma prendeva 3 sveglie gialle su 3 al giorno).
+  const ripete = { data: [esecuzione('950', 'wfB', '2026-12-11T08:55:00.000Z'), ...dati.data] };
+  const ancora = (await corpoCon(risposta(200, ripete))).segnali[0];
+  assert.equal(ancora.firma, s.firma);
+  assert.match(ancora.cosa_fare, /flusso wfB: 3 in errore, l'ultima il 11\/12, 09:55 \(esecuzione 950\)/, 'il conto e l\'ultima esecuzione restano nel testo');
+  // Un flusso nuovo che si rompe cambia la firma.
+  const altro = { data: [esecuzione('960', 'wfF', '2026-12-11T08:58:00.000Z'), ...dati.data] };
+  assert.equal((await corpoCon(risposta(200, altro))).segnali[0].firma, 'wfA|wfB|wfF');
+  // Una ripresa a mano da sola non fa segnale.
+  assert.deepEqual(await corpoCon(risposta(200, { data: [esecuzione('970', 'wfG', '2026-12-11T08:50:00.000Z', { mode: 'retry' })] })), { prova: true });
 });
 
 test('flussi in errore: senza chiave, con una lettura storta o senza errori, nessun segnale e la sveglia gira come prima', async () => {
@@ -239,7 +249,7 @@ test('flussi in errore: il segnale arriva alla porta della sveglia nel giro inte
   });
   assert.equal(r.errore, null);
   assert.equal(r.chiamate[0].url, `${N8N_URL}/api/v1/executions?status=error&limit=100`);
-  assert.deepEqual(r.chiamate[1].corpo.segnali.map((x) => [x.id, x.firma]), [['flusso-in-errore', 'wfB:901']]);
+  assert.deepEqual(r.chiamate[1].corpo.segnali.map((x) => [x.id, x.firma]), [['flusso-in-errore', 'wfB']]);
   // Senza la chiave vera porta il segnaposto del 98: il controllo lo lascia passare, come per il 98.
   assert.deepEqual(costruisci(finti).nodes.find((n) => n.name === FALLITI).credentials.httpHeaderAuth, CREDENZIALE_N8N);
   // Il controllo ferma una lettura che scrive o che usa un'altra chiave.

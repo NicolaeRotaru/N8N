@@ -12,9 +12,12 @@
 // I FLUSSI IN ERRORE (ingresso unico, 11/12/2026: «così è sicuro che ogni cosa che cambia viene subito notata»). Il
 // passo prima legge da n8n le esecuzioni finite in errore, con la chiave «n8n - API (lettura)». Se in ORE_FALLITI ore
 // c'è un flusso con un'esecuzione in errore, nel corpo va UN segnale «flusso-in-errore» per operatore-automazioni.
-// La firma è l'elenco «flusso:ultima esecuzione in errore»: cambia solo con un errore nuovo, e il Pannello non
-// risveglia per la stessa firma per 24 ore. Restano fuori le prove a mano, questo flusso e i flussi di ESCLUDI_FLUSSI
-// (il 28, che porta le sveglie all'AD): un loro errore farebbe una sveglia che passa di nuovo da loro.
+// La firma è l'elenco dei flussi rotti, senza l'id dell'esecuzione: il Pannello non risveglia per la stessa firma per
+// 24 ore. Un flusso che fallisce a ogni giro resta lo stesso guasto, e sveglia una volta al giorno; un flusso nuovo
+// che si rompe cambia la firma. (Collaudo dell'11/12: con l'id dell'ultima esecuzione nella firma, lo stesso guasto
+// prendeva 3 sveglie gialle su 3 al giorno.) Restano fuori le prove a mano e le riprese a mano dall'elenco delle
+// esecuzioni (mode «manual» e «retry»), questo flusso e i flussi di ESCLUDI_FLUSSI (il 28, che porta le sveglie
+// all'AD): un loro errore farebbe una sveglia che passa di nuovo da loro.
 // Senza la chiave, o se la lettura non riesce, nessun segnale: la sveglia gira come prima.
 const cfg = $('Config').first().json;
 const prova = String(cfg.MODALITA || '').trim().toLowerCase() !== 'vero';
@@ -45,7 +48,7 @@ if (esecuzioni) {
   const fuori = new Set([io, ...String(cfg.ESCLUDI_FLUSSI || '').split(',').map((x) => x.trim())].filter(Boolean));
   const perFlusso = new Map();
   for (const e of esecuzioni) {
-    if (!e || typeof e !== 'object' || e.mode === 'manual') continue;
+    if (!e || typeof e !== 'object' || e.mode === 'manual' || e.mode === 'retry') continue;
     const flusso = String(e.workflowId ?? '').trim();
     const id = String(e.id ?? '').trim();
     const t = Date.parse(e.stoppedAt || e.startedAt || '');
@@ -61,7 +64,7 @@ if (esecuzioni) {
     segnali.push({
       id: 'flusso-in-errore',
       colore: 'giallo',
-      firma: flussi.map((f) => `${f.flusso}:${f.ultima}`).join('|').slice(0, 500),
+      firma: flussi.map((f) => f.flusso).join('|').slice(0, 500),
       titolo: `${flussi.length === 1 ? 'Un flusso n8n ha' : `${flussi.length} flussi n8n hanno`} esecuzioni finite in errore nelle ultime ${ore} ore`,
       cosa_fare: `Guarda gli errori e di' cosa si è fermato. ${flussi.map((f) => `flusso ${f.flusso}: ${f.quante} in errore, l'ultima il ${quando(f.ms)} (esecuzione ${f.ultima})`).join('; ')}`.slice(0, 400),
     });
