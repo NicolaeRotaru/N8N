@@ -15,7 +15,7 @@ const leggi = (nome) => readFileSync(new URL(`../chiedi-all-ad/codice/${nome}`, 
 const ALLEGATI = leggi('allegati-lavoro.js');
 const PREPARA = leggi('prepara-lavoro.js');
 const COSA = leggi('cosa-mandare.js');
-const CFG = { MODALITA: 'vero', ROUTINE_ID: 'trig_x', TETTO_GIORNO: 40, TETTO_ORA: 25, ATTESA_MINUTI: 15, PROVA_ATTESA_MINUTI: 2, ALLEGATI_URL: URL_ALLEGATI };
+const CFG = { MODALITA: 'vero', ROUTINE_ID: 'trig_x', TETTO_ORA: 25, ATTESA_MINUTI: 15, PROVA_ATTESA_MINUTI: 2, ALLEGATI_URL: URL_ALLEGATI };
 const ESECUZIONE = { resumeUrl: 'https://n8n-shdy.sliplane.app/webhook-waiting/77?signature=x', id: '77' };
 const lavoro = (extra = {}) => ({ json: { flusso: '31 · Montatore', compito: 'Scrivi il piano del mese', dati: { mese: '2026-12' }, schema: { type: 'object' }, ...extra } });
 const allegatiDi = (lavori) => eseguiCodice(ALLEGATI, { nodi: { 'Da un altro flusso': lavori } });
@@ -124,7 +124,6 @@ test('senza allegati le uscite sono identiche al codice di prima (copia ferma), 
     { lavori: [lavoro(), lavoro({ flusso: 'altro' })] },
     { lavori: [lavoro()], cfg: { ...CFG, MODALITA: 'prova' } },
     { lavori: [lavoro({ dati: { tanto: 'x'.repeat(70000) } })] },
-    { lavori: [lavoro()], statico: () => ({ giorno: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }), corse_oggi: 40, partenze: [] }) },
     { lavori: [lavoro()], statico: () => ({ partenze: Array.from({ length: 25 }, () => Date.now()) }) },
   ];
   // lo stesso orologio per i tre codici: la memoria tiene l'ora delle partenze
@@ -220,9 +219,9 @@ test('lo spazio: oltre la soglia di allegati vivi il lavoro non parte; la rispos
   await prepara([testo(9)], { cfg: { ...cfg, MODALITA: 'prova' }, statico: st2 });
   assert.ok(Math.abs(st2.allegati[0].scade - (t0 + 7 * 60000)) < 5000, `prova: 2 + 5 minuti (${st2.allegati[0].scade - t0} ms)`);
   // le voci scadute non contano; un lavoro fermato dal tetto di corse non si segna
-  const pieno = { allegati: [{ corsa: 'vecchia', byte: 5 * 1024 * 1024, scade: Date.now() - 1 }], giorno: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }), corse_oggi: 40, partenze: [] };
+  const pieno = { allegati: [{ corsa: 'vecchia', byte: 5 * 1024 * 1024, scade: Date.now() - 1 }], partenze: Array.from({ length: 25 }, () => Date.now()) };
   const [e] = await prepara([testo(4)], { cfg, statico: pieno });
-  assert.match(e.json.errore, /tetto di 40 corse/);
+  assert.match(e.json.errore, /tetto di 25 corse in un'ora/);
   assert.deepEqual(pieno.allegati, [], 'scaduta tolta, corsa fermata non segnata');
 });
 

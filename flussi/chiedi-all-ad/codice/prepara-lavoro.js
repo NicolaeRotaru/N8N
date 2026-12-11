@@ -3,7 +3,8 @@
 // richiesta per la routine «Chiedi all'AD»: tanti lavori, una corsa sola.
 // Qui si decide anche se la routine parte davvero:
 //   - «memoria»: compito e dati uguali all'ultima volta per quel flusso → si ridà la risposta di allora;
-//   - «tetto»: più di TETTO_GIORNO corse oggi, o TETTO_ORA nell'ultima ora (la routine ne accetta 30) → errore;
+//   - «tetto»: TETTO_ORA partenze nell'ultima ora (la routine ne accetta 30) → errore. Nessun tetto al giorno:
+//     Nicola l'ha tolto l'11/12/2026 («Toglilo»); le corse di oggi si contano ancora, ma non fermano niente;
 //   - «prova»: MODALITA = prova → la routine non parte, il flusso aspetta poco e torna senza risultato;
 //   - «parti»: MODALITA = vero → la corsa si conta e la routine parte.
 // La memoria del flusso tiene: il giorno, le corse di oggi, le partenze dell'ultima ora, l'ultima risposta
@@ -19,7 +20,6 @@ const numero = (v, base) => (v === '' || v == null || !Number.isFinite(Number(v)
 const ora = Date.now();
 const giorno = new Date(ora).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
 const MAX_TESTO = 65536 - 512; // il limite della routine, con un margine
-const tettoGiorno = Math.max(0, numero(cfg.TETTO_GIORNO, 40));
 const tettoOra = Math.max(0, Math.min(29, numero(cfg.TETTO_ORA, 25)));
 const vero = testo(cfg.MODALITA).toLowerCase() === 'vero';
 
@@ -134,9 +134,6 @@ const segnaSpazio = () => { if (conRighe.segna) { memoria.allegati = [...(memori
 // In prova l'indirizzo di ritorno si mostra: chi prova può rispondere a mano al posto dell'AD.
 if (!vero) { segnaSpazio(); return esci({ azione: 'prova', flusso, chiave, caratteri: daMandare.length, rispondi_a: $execution.resumeUrl, ...conRighe }); }
 
-if ((memoria.corse_oggi || 0) >= tettoGiorno) {
-  return esci({ azione: 'errore', flusso, chiave, errore: `tetto di ${tettoGiorno} corse al giorno raggiunto: riprova domani` });
-}
 if (memoria.partenze.length >= tettoOra) {
   return esci({ azione: 'errore', flusso, chiave, errore: `tetto di ${tettoOra} corse in un'ora raggiunto: riprova più tardi` });
 }

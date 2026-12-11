@@ -289,8 +289,8 @@ subito «preso» (202), chiama «90 · Chiedi all'AD» e aspetta fino a 15 minut
    `x-mycity-segreto` e il valore è lo stesso segreto. Poi si accende il flusso.
 
 Senza il segreto su Vercel il Pannello non manda niente e il compito resta in coda come prima. `PANNELLO_URL` nel Config,
-se riempito, blocca il ritorno a quell'indirizzo soltanto. Ogni compito conta nel tetto di «Chiedi all'AD» (40 al giorno,
-25 all'ora). Le prove: `test/28-compito-ufficio.test.mjs`.
+se riempito, blocca il ritorno a quell'indirizzo soltanto. Ogni compito conta nel tetto di «Chiedi all'AD» (25 all'ora;
+il tetto di 40 al giorno l'ha tolto Nicola l'11/12/2026). Le prove: `test/28-compito-ufficio.test.mjs`.
 
 Dal 9/12/2026 il 28 riconosce anche i compiti con `fonte: "turno"`: sono quelli del 28b qui sotto. All'AD arriva
 la stessa istruzione, solo con la prima riga diversa («è il turno dei senior, non l'ha scritto Nicola a mano»).
@@ -320,7 +320,7 @@ l'Ufficio». Un secondo turno nelle 20 ore dopo il primo non parte (risponde `gi
 va al «99 · Avvisi errori»; se il giro degli orfani non riesce, Nicola lo sa una volta sola (anche se il numero nel
 motivo cambia da un giro all'altro) e poi quando torna a funzionare.
 
-**Quanto costa.** Un giro della routine a settimana (sul tetto di 40 al giorno), e dentro i 4 senior: fra 0,6 e 0,8
+**Quanto costa.** Un giro della routine a settimana, e dentro i 4 senior: fra 0,6 e 0,8
 milioni di token a settimana, sotto il tetto di 0,9 milioni che il capo del personale aveva messo per il turno. È una
 stima (un senior misurato costa fra 138 e 169 mila token, più l'AD che li coordina), non ancora misurata su un turno vero.
 
@@ -359,8 +359,7 @@ dopo, «Manda il guasto al 99».
 **Quanto costa.** Il flusso costa zero: niente IA, e in prova il Pannello risponde soltanto. Ogni risveglio (un senior
 in un compito) costa circa 175 mila token. Col tetto di serie del Pannello (3 al giorno più 4 rossi) sono al massimo
 7 risvegli al giorno, cioè circa 1,2 milioni di token nel giorno peggiore. Ogni compito è una corsa della routine e
-conta nel tetto di «Chiedi all'AD» di 40 corse al giorno: al massimo 7 su 40, anche meno, perché un compito può
-svegliare fino a 3 senior.
+conta nel tetto di «Chiedi all'AD» di 25 corse all'ora; il tetto di 40 al giorno non c'è più (Nicola, 11/12/2026).
 
 **Per accenderlo, in quest'ordine.** Nasce **spento** e in **prova** (`prova: true`: il Pannello dice chi
 sveglierebbe e non scrive niente). L'ordine conta per un motivo preciso. Il 28 di prima non conosce la fonte
@@ -403,7 +402,8 @@ Dentro:
 - tanti lavori diventano **una corsa sola** della routine (es. tutti i testi del giro);
 - **memoria**: se compito e dati sono uguali all'ultima volta per quel flusso, ridà la risposta di allora
   senza far partire la routine;
-- **tetti**: al massimo 40 corse al giorno e 25 in un'ora (la routine ne accetta 30: il resto è riserva),
+- **tetti**: al massimo 25 corse in un'ora (la routine ne accetta 30: il resto è riserva); nessun tetto al giorno
+  (Nicola, 11/12/2026: «Toglilo»): le corse di oggi si contano ancora, ma non fermano niente,
   contati nella memoria del flusso; una corsa che non parte non si conta;
 - fa partire la routine (`POST /v1/claude_code/routines/<id>/fire`) con dentro l'indirizzo di ritorno
   (`$execution.resumeUrl`), poi **aspetta** col nodo Wait al massimo 15 minuti la risposta dell'AD;
