@@ -11,7 +11,7 @@ import { costruisci, controlla, PARTI, ASPETTA, URL_ROUTINE, VARIANTI } from '..
 const leggi = (nome) => readFileSync(new URL(`../chiedi-all-ad/codice/${nome}`, import.meta.url), 'utf8');
 const PREPARA = leggi('prepara-lavoro.js');
 const COMPONI = leggi('componi-risposta.js');
-const CFG = { MODALITA: 'vero', ROUTINE_ID: 'trig_x', TETTO_GIORNO: 40, TETTO_ORA: 25, ATTESA_MINUTI: 15, PROVA_ATTESA_MINUTI: 2 };
+const CFG = { MODALITA: 'vero', ROUTINE_ID: 'trig_x', TETTO_ORA: 25, ATTESA_MINUTI: 15, PROVA_ATTESA_MINUTI: 2 };
 const lavoro = (extra = {}) => ({ json: { flusso: '04 · Scrivi i testi', compito: 'Scrivi la didascalia', dati: { piatto: 'tortelli' }, schema: { type: 'object' }, ...extra } });
 const prepara = (lavori, { cfg = CFG, statico = {} } = {}) => eseguiCodice(PREPARA, { nodi: { Config: [{ json: cfg }], 'Da un altro flusso': lavori }, statico });
 
@@ -55,11 +55,16 @@ test('stesso compito e stessi dati dell\'ultima volta: niente corsa, si ridà la
   assert.equal(diverso.json.azione, 'parti', 'dati diversi = lavoro nuovo');
 });
 
-test('i tetti: 40 corse al giorno, 25 nell\'ultima ora; il giorno nuovo riparte da zero', async () => {
+test('i tetti: nessuno al giorno (Nicola, 11/12/2026: «Toglilo»), 25 nell\'ultima ora; il giorno nuovo riparte da zero', async () => {
   const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
-  const [giorno] = await prepara([lavoro()], { statico: { giorno: oggi, corse_oggi: 40, partenze: [] } });
-  assert.equal(giorno.json.azione, 'errore');
-  assert.match(giorno.json.errore, /40 corse al giorno/);
+  // Il difetto dell'11/12 alle 23:32: alla corsa numero 41 il compito dell'Ufficio tornava «tetto di 40 corse al
+  // giorno raggiunto: riprova domani». Ora parte, anche con un vecchio TETTO_GIORNO rimasto nel Config.
+  for (const cfg of [CFG, { ...CFG, TETTO_GIORNO: 40 }]) {
+    const st = { giorno: oggi, corse_oggi: 1000, partenze: [] };
+    const [giorno] = await prepara([lavoro()], { cfg, statico: st });
+    assert.equal(giorno.json.azione, 'parti', 'nessun tetto al giorno');
+    assert.equal(st.corse_oggi, 1001, 'le corse di oggi si contano ancora');
+  }
   const pieno = Array.from({ length: 25 }, () => Date.now() - 60000);
   const [ora] = await prepara([lavoro()], { statico: { giorno: oggi, corse_oggi: 25, partenze: pieno } });
   assert.match(ora.json.errore, /25 corse in un'ora/);
