@@ -5,7 +5,7 @@
 //   1. un altro flusso lo chiama («Esegui un flusso», modalità «una volta per tutti gli elementi») con uno o
 //      più lavori { flusso, compito, dati, schema };
 //   2. «Prepara il lavoro» li mette in UNA richiesta, guarda la memoria (stesso lavoro dell'ultima volta?
-//      tetto di corse al giorno e all'ora?) e ci aggiunge l'indirizzo di ritorno ($execution.resumeUrl);
+//      tetto di corse all'ora?) e ci aggiunge l'indirizzo di ritorno ($execution.resumeUrl);
 //   3. «Fai partire la routine» chiama POST /v1/claude_code/routines/<id>/fire con la chiave della routine
 //      (credenziale n8n «Chiedi all'AD - chiave della routine»: la crea Nicola, mai nel repository);
 //   4. «Aspetta la risposta» (nodo Wait) tiene fermo il flusso finché l'AD non manda la risposta
@@ -79,7 +79,6 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
       parameters: { mode: 'manual', includeOtherFields: false, options: {}, assignments: { assignments: [
         ['MODALITA', vero ? 'vero' : 'prova'],
         ['ROUTINE_ID', routine || 'DA_IMPOSTARE'],
-        ['TETTO_GIORNO', 40],
         // La routine accetta 30 partenze all'ora: se ne usano al massimo 25, il resto è riserva.
         ['TETTO_ORA', 25],
         ['ATTESA_MINUTI', v.attesa],
@@ -180,7 +179,7 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
       '',
       '**Riceve** uno o più lavori `{ flusso, compito, dati, schema }`. Più lavori = una corsa sola. **Restituisce** un elemento per lavoro: `{ ok, flusso, risultato, avvisi, errore, dalla_memoria, prova }`.',
       '',
-      '**Regole.** Al massimo TETTO_GIORNO corse al giorno e TETTO_ORA in un\'ora (la routine ne accetta 30). Se compito e dati sono uguali all\'ultima volta, ridà la risposta di allora senza far partire la routine. Aspetta al massimo ATTESA_MINUTI.',
+      '**Regole.** Al massimo TETTO_ORA corse in un\'ora (la routine ne accetta 30); nessun tetto al giorno (tolto da Nicola l\'11/12/2026). Chi lo chiama con `coda: true` (il 28) oltre il tetto riceve un turno invece dell\'errore, e aspetta in fila (12/12/2026). Se compito e dati sono uguali all\'ultima volta, ridà la risposta di allora senza far partire la routine. Aspetta al massimo ATTESA_MINUTI.',
       '',
       '**MODALITA = prova**: la routine non parte; il flusso aspetta PROVA_ATTESA_MINUTI e torna con `prova = true`.',
       '',
@@ -221,7 +220,7 @@ export function controlla(w) {
   if (!['prova', 'vero'].includes(cfg.MODALITA)) problemi.push('MODALITA deve essere prova o vero');
   if (cfg.MODALITA === 'vero' && !/^trig_[A-Za-z0-9]+$/.test(String(cfg.ROUTINE_ID))) problemi.push('manca l\'id della routine');
   if (!(cfg.TETTO_ORA > 0 && cfg.TETTO_ORA < 30)) problemi.push('TETTO_ORA deve stare sotto le 30 partenze all\'ora della routine');
-  if (!(cfg.TETTO_GIORNO > 0 && cfg.TETTO_GIORNO <= 40)) problemi.push('TETTO_GIORNO al massimo 40');
+  if ('TETTO_GIORNO' in cfg) problemi.push('il tetto di corse al giorno non c\'è più (Nicola, 11/12/2026: «Toglilo»)');
   if (!(cfg.ATTESA_MINUTI > 0 && cfg.ATTESA_MINUTI <= 30)) problemi.push('ATTESA_MINUTI fra 1 e 30');
   const aspetta = w.nodes.find((n) => n.name === ASPETTA);
   if (!aspetta || aspetta.parameters.resume !== 'webhook' || aspetta.parameters.limitWaitTime !== true) problemi.push("l'attesa deve avere un tempo massimo");

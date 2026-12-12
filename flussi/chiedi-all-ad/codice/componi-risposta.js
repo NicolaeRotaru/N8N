@@ -1,6 +1,7 @@
 // Chiedi all'AD · Componi la risposta
 // Restituisce al flusso che ha chiamato un elemento per ogni lavoro ricevuto, sempre con la stessa forma:
-//   { ok, flusso, risultato, avvisi, errore, dalla_memoria, prova }
+//   { ok, flusso, risultato, avvisi, errore, dalla_memoria, prova }, e in più { tetto: true, turno } quando il lavoro è
+//   stato messo in fila (solo per chi chiama con `coda: true`, vedi «Prepara il lavoro»).
 // Arriva qui in quattro modi:
 //   - subito, se il lavoro era già in memoria, oltre il tetto o sbagliato («Prepara il lavoro»);
 //   - se la routine non è partita (la chiamata è fallita);
@@ -19,7 +20,8 @@ const comeTesto = (x) => { if (typeof x === 'string') return x; try { return JSO
 const uguale = (r) => Array.from({ length: n }, () => ({ json: r }));
 const errore = (motivo, extra = {}) => uguale({ ok: false, flusso, risultato: null, avvisi: [], errore: motivo, dalla_memoria: false, prova: false, ...extra });
 
-if (prep.azione === 'errore') return errore(prep.errore);
+// Oltre il tetto, a chi sa aspettare (`coda: true`) si passa anche il turno: il 28 lo mette in fila invece di chiuderlo.
+if (prep.azione === 'errore') return errore(prep.errore, prep.tetto === true ? { tetto: true, turno: prep.turno } : {});
 // La tabella degli allegati non ha preso le righe: la routine non è partita e il posto è già stato restituito.
 if ($('Allegati non salvati').isExecuted) return errore(String($('Allegati non salvati').first().json.errore || 'allegati non salvati'));
 
