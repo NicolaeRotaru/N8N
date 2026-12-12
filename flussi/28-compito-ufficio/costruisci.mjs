@@ -85,8 +85,10 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
         mode: 'once', options: { waitForSubWorkflow: true } } },
     { id: randomUUID(), name: "Componi l'esito", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(7), parameters: { jsCode: codice('componi-esito.js') } },
     { id: randomUUID(), name: IN_CODA_28, type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(8, -1), parameters: condizione('={{ $json.in_coda === true }}') },
-    // La nota «in coda»: stesso indirizzo controllato e stesso segreto del ritorno. Se cade, il compito aspetta lo stesso:
-    // il Pannello lo mostra «ci sta lavorando», e la nota «parte» al turno rimette le cose a posto.
+    // La nota «in coda»: stesso indirizzo controllato e stesso segreto del ritorno. Se cade, il compito aspetta lo stesso
+    // (onError: un compito non si perde per un intoppo). Ma il Pannello non conosce il turno: la riga dice «ci sta
+    // lavorando», e se il turno è oltre un'ora il giro degli orfani la chiude in errore, e Nicola lo vede. Al turno la
+    // nota «parte» riceve allora 409 e la corsa non si spende (collaudo del 12/12, minore 3).
     { id: randomUUID(), name: NOTA_CODA_28, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(9, -2), retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,
       onError: 'continueRegularOutput',
       parameters: { method: 'POST', url: '={{ $json.ritorno }}', authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
@@ -170,6 +172,7 @@ export function controlla(w) {
   const segretoDi = (n) => n?.credentials?.httpHeaderAuth?.id;
   const notaCoda = w.nodes.find((n) => n.name === NOTA_CODA_28);
   if (!notaCoda || notaCoda.parameters.url !== '={{ $json.ritorno }}' || segretoDi(notaCoda) !== segretoDi(webhook)) problemi.push('la nota «in coda» non va all\'indirizzo controllato col segreto del webhook');
+  if (notaCoda && notaCoda.onError !== 'continueRegularOutput') problemi.push('se la nota «in coda» cade, il compito si ferma invece di aspettare il suo turno');
   const notaParte = w.nodes.find((n) => n.name === NOTA_PARTE_28);
   if (!notaParte || notaParte.parameters.url !== RITORNO_PARTE || notaParte.parameters.jsonBody !== CORPO_PARTE || segretoDi(notaParte) !== segretoDi(webhook)) problemi.push('la nota «parte» non va all\'indirizzo controllato col segreto del webhook');
   const rispostaParte = notaParte?.parameters?.options?.response?.response || {};

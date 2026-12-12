@@ -314,6 +314,21 @@ l'errore di sempre ma rispettano la fila. Il Pannello conta il giro degli orfani
 `test/28-compito-ufficio.test.mjs`, che fa camminare il 28 col codice vero del 90b. Le mutazioni:
 `node flussi/test/mutazioni-coda-tetto.mjs <copia del repo>`.
 
+I limiti noti, trovati dal collaudo del 12/12:
+- **La memoria del flusso non ha un lucchetto.** n8n la rilegge quando parte e la riscrive intera alla fine: due
+  esecuzioni vicine possono non vedersi. Succedeva già prima della coda: 20 partenze più 10 compiti ravvicinati fanno 30
+  corse in un'ora, con o senza coda. La coda aggiunge un caso: dopo un riavvio di n8n le attese già scadute ripartono
+  tutte insieme. Con 60 compiti in fila e n8n fermo 40 minuti, la simulazione arriva a 37 corse nell'ora peggiore. Oltre
+  30 la routine rifiuta, e quei compiti tornano in errore. I 5 posti di scarto fra 25 e 30 coprono i casi piccoli.
+- **Se la nota «in coda» non arriva** (Pannello muto per circa 25 secondi), la riga non sa del turno. Con un turno oltre
+  un'ora, il giro degli orfani la chiude in errore e Nicola lo vede. Al turno la nota «parte» riceve 409, e la corsa non
+  si spende.
+- **Un compito fermato mentre è in fila tiene il suo posto** fino a 10 minuti dopo il suo turno: chi è dietro non avanza
+  prima.
+- **Circa un compito su 60 può finire in fondo alla fila**, se torna con qualche secondo di ritardo sul suo turno.
+- **Se il 90b non è pronto quando si ricarica il 28**, il 28 punta al 90 condiviso. Lì la fila dell'Ufficio fa aspettare
+  anche gli altri flussi del 90.
+
 **Ricaricarla.** Prima il Pannello (la richiesta di ad-mycity va unita e pubblicata su Vercel), poi il 90b, poi il 28:
 un 28 nuovo con un Pannello vecchio manda note che il Pannello rifiuta. Il 90b tiene `MODALITA`, routine e chiave del
 flusso vivo; il 28 tiene il webhook e il segreto. La memoria dei flussi (partenze e turni) non si tocca con un ricarico.

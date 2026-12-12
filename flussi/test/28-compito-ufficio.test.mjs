@@ -253,8 +253,10 @@ test('coda: se Nicola ha fermato il compito mentre era in fila, o la riga non c\
   }
 });
 
-test('coda: se al turno il Pannello non risponde (guasto o 500), il compito parte lo stesso', async () => {
-  for (const parte of [() => ({ error: { message: 'ECONNRESET' } }), () => ({ statusCode: 500, body: { ok: false } }), () => ({ statusCode: 503, body: 'giù' })]) {
+test('coda: se al turno il Pannello non risponde (guasto, 500, o un 4xx che non è 409), il compito parte lo stesso', async () => {
+  // Solo «ignorato» e 409 fermano l'AD. Un 400 (Pannello vecchio) o un 401 (segreto sbagliato) non dicono che il compito
+  // è chiuso: si parte, e la risposta finale che cade lo dirà al 99 (collaudo del 12/12, X10).
+  for (const parte of [() => ({ error: { message: 'ECONNRESET' } }), () => ({ statusCode: 500, body: { ok: false } }), () => ({ statusCode: 503, body: 'giù' }), () => ({ statusCode: 400, body: { ok: false, error: 'manca «ok»' } }), () => ({ statusCode: 401, body: { ok: false } })]) {
     const { giro, corse } = await compitoOltreIlTetto({ parte });
     assert.equal(giro.errore, null);
     assert.deepEqual(corse, ['errore', 'parti'], JSON.stringify(parte()));
@@ -294,6 +296,7 @@ test('coda: i controlli se ne accorgono se la coda è collegata male o le note v
     [(w) => { w.nodes.find((n) => n.name === NOTA_PARTE_28).credentials = { httpHeaderAuth: { id: 'altra' } }; }, /nota «parte»/],
     [(w) => { delete w.nodes.find((n) => n.name === NOTA_PARTE_28).parameters.options.response; }, /codice della risposta/],
     [(w) => { w.nodes.find((n) => n.name === TURNO_28).parameters.amount = 60; }, /non aspetta il suo turno/],
+    [(w) => { delete w.nodes.find((n) => n.name === NOTA_CODA_28).onError; }, /nota «in coda» cade/],
     [(w) => { w.connections[PARTE_28].main[1] = [{ node: "Per l'AD", type: 'main', index: 0 }]; }, /fermato o sparito/],
     [(w) => { w.connections[IN_CODA_28].main[0] = [{ node: "Per l'AD", type: 'main', index: 0 }]; }, /collegata male/],
   ];

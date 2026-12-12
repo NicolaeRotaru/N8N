@@ -41,6 +41,8 @@ const M = [
   ['K2 il giro torna anche quando non si parte', K, 'vai(PARTE_28, "Per l\'AD", null);', 'vai(PARTE_28, "Per l\'AD", "Per l\'AD");'],
   ['K3 il compito in fila va dritto al ritorno', K, "vai(IN_CODA_28, NOTA_CODA_28, 'Rimanda al Pannello');", "vai(IN_CODA_28, 'Rimanda al Pannello', 'Rimanda al Pannello');"],
   ['K4 si aspetta un minuto e basta', K, "parameters: { amount: ATTESA_TURNO, unit: 'seconds' } },", "parameters: { amount: 1, unit: 'minutes' } },"],
+  ['K5 se la nota «in coda» cade il compito si ferma', K, "position: pos(9, -2), retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,\n      onError: 'continueRegularOutput',\n", "position: pos(9, -2), retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,\n"],
+  ['S5 un 4xx che non è 409 ferma il compito', S, 'const sparito = codice === 409;', 'const sparito = codice >= 400 && codice < 500;'],
 ];
 const PROVE = 'node --test flussi/test/chiedi-all-ad.test.mjs flussi/test/28-compito-ufficio.test.mjs flussi/test/allegati-ad.test.mjs';
 let male = 0;
