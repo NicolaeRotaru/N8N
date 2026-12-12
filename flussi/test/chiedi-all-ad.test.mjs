@@ -167,3 +167,110 @@ test("la versione per l'Ufficio è un flusso a parte: altro nome, altra chiave, 
   assert.match(nota(ad), /La chiave si crea dalla pagina web della routine, e si incolla solo lì\./, 'e la frase della chiave di prima');
   assert.throws(() => costruisci({ variante: 'sconosciuta' }), /variante/);
 });
+
+// ── La coda del tetto (12/12/2026, Nicola: «fai la coda per i compiti oltre il tetto») ─────────────────────────────────
+// Chi chiama con `coda: true` (il 28) oltre il tetto riceve un turno prenotato in memoria, dietro a quelli già in fila.
+// Gli orari sono fermi: ADESSO e le partenze stanno a minuti precisi, così ogni turno si può scrivere in chiaro.
+const ADESSO = Date.parse('2026-12-12T00:30:00Z');
+const MIN = 60000;
+const fila = (lavori, statico, adesso = ADESSO, cfg = CFG) => eseguiCodice(PREPARA, { nodi: { Config: [{ json: cfg }], 'Da un altro flusso': lavori }, statico, adesso });
+const oggiA = new Date(ADESSO).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+// 25 partenze, una al minuto, la più vecchia 50 minuti fa: il primo posto si libera fra 10 minuti.
+const oraPiena = () => ({ giorno: oggiA, corse_oggi: 25, partenze: Array.from({ length: 25 }, (_, i) => ADESSO - (50 - i) * MIN) });
+
+test('coda: oltre il tetto chi sa aspettare riceve un turno, dietro a quelli già in fila; chi non sa aspettare riceve l\'errore di sempre', async () => {
+  const st = oraPiena();
+  const [primo] = await fila([lavoro({ coda: true })], st);
+  assert.equal(primo.json.azione, 'errore');
+  assert.equal(primo.json.tetto, true);
+  assert.equal(primo.json.turno, ADESSO + 10 * MIN, 'il turno è quando la partenza più vecchia esce dall\'ultima ora');
+  assert.match(primo.json.errore, /in fila, il turno è alle 01:40/);
+  assert.deepEqual(st.turni, [ADESSO + 10 * MIN]);
+  // Il secondo: dopo il primo, quando esce la seconda partenza più vecchia (fra 11 minuti).
+  const [secondo] = await fila([lavoro({ coda: true, dati: { n: 2 } })], st, ADESSO + 1000);
+  assert.equal(secondo.json.turno, ADESSO + 11 * MIN);
+  // Chi chiama senza coda (gli altri flussi del 90) riceve l'errore di prima e non prenota niente.
+  const [senza] = await fila([lavoro({ dati: { n: 3 } })], st, ADESSO + 2000);
+  assert.equal(senza.json.tetto, undefined);
+  assert.match(senza.json.errore, /^tetto di 25 corse in un'ora raggiunto: riprova più tardi$/);
+  // Senza nessuno in fila la memoria resta com'era prima della coda: nessuna lista dei turni.
+  const sola = oraPiena();
+  await fila([lavoro()], sola);
+  assert.equal('turni' in sola, false);
+  assert.equal(st.turni.length, 2);
+  assert.equal(st.corse_oggi, 25, 'chi entra in fila non conta una corsa');
+  // La risposta al 28 porta il turno; agli altri flussi, solo l'errore.
+  const [verso28] = await eseguiCodice(COMPONI, { input: [primo], nodi: { 'Prepara il lavoro': [primo] }, statico: st });
+  assert.deepEqual([verso28.json.ok, verso28.json.tetto, verso28.json.turno], [false, true, ADESSO + 10 * MIN]);
+  const [versoAltri] = await eseguiCodice(COMPONI, { input: [senza], nodi: { 'Prepara il lavoro': [senza] }, statico: st });
+  assert.equal(versoAltri.json.tetto, undefined);
+});
+
+test('coda: due turni distano almeno 20 secondi, anche se due posti si liberano nello stesso istante', async () => {
+  const st = { giorno: oggiA, corse_oggi: 25, partenze: Array.from({ length: 25 }, () => ADESSO - 50 * MIN) };
+  const [a] = await fila([lavoro({ coda: true })], st);
+  const [b] = await fila([lavoro({ coda: true, dati: { n: 2 } })], st);
+  assert.equal(a.json.turno, ADESSO + 10 * MIN);
+  assert.equal(b.json.turno, ADESSO + 10 * MIN + 20000);
+});
+
+test('coda: al suo turno il lavoro parte e la sua prenotazione sparisce; chi arriva adesso lascia il posto alla fila', async () => {
+  const st = oraPiena();
+  const [primo] = await fila([lavoro({ coda: true })], st);
+  const turno = primo.json.turno;
+  // Due secondi dopo il turno la partenza più vecchia è uscita: 24 nell'ultima ora. Un lavoro nuovo arrivato adesso,
+  // prima che quello in fila torni, NON prende quel posto (c'è un turno prenotato): si mette in fila dietro.
+  const [nuovo] = await fila([lavoro({ coda: true, dati: { n: 9 } })], st, turno + 2000);
+  assert.equal(nuovo.json.tetto, true);
+  assert.ok(nuovo.json.turno > turno, 'il nuovo va dietro');
+  // Il lavoro in fila torna col suo turno: parte, e la sua prenotazione esce dal conto.
+  const [torna] = await fila([lavoro({ coda: true, turno, coda_dal: ADESSO })], st, turno + 5000);
+  assert.equal(torna.json.azione, 'parti');
+  assert.ok(!st.turni.includes(turno));
+  assert.equal(st.turni.length, 1, 'resta solo il turno del nuovo');
+  assert.ok(st.partenze.includes(turno + 5000));
+});
+
+test('coda: se al turno l\'ora è ancora piena, il lavoro rientra in fila in fondo e il vecchio turno si libera', async () => {
+  const st = oraPiena();
+  const [primo] = await fila([lavoro({ coda: true })], st);
+  // Qualcuno ha preso il posto (una partenza in più, per esempio da un 90 condiviso): al turno è ancora pieno.
+  st.partenze.push(ADESSO + 5 * MIN);
+  const [ancora] = await fila([lavoro({ coda: true, turno: primo.json.turno, coda_dal: ADESSO })], st, primo.json.turno + 5000);
+  assert.equal(ancora.json.tetto, true);
+  assert.ok(ancora.json.turno > primo.json.turno);
+  assert.deepEqual(st.turni, [ancora.json.turno], 'il vecchio turno non resta a occupare un posto');
+});
+
+test('coda: un turno non ripreso entro 10 minuti libera il posto', async () => {
+  const st = { giorno: oggiA, corse_oggi: 0, partenze: [], turni: [ADESSO - 11 * MIN, ADESSO - 9 * MIN] };
+  const [r] = await fila([lavoro()], st);
+  assert.equal(r.json.azione, 'parti');
+  assert.deepEqual(st.turni, [ADESSO - 9 * MIN]);
+});
+
+test('coda: oltre 12 ore di fila il lavoro torna in errore senza prenotare; con un tetto a zero non c\'è fila', async () => {
+  const st = oraPiena();
+  // In fila da 11 ore e 55 minuti: il turno (fra 10 minuti) passerebbe le 12 ore.
+  const [tardi] = await fila([lavoro({ coda: true, coda_dal: ADESSO - (11 * 60 + 55) * MIN })], st);
+  assert.equal(tardi.json.tetto, undefined);
+  assert.match(tardi.json.errore, /la fila è troppo lunga/);
+  assert.equal((st.turni || []).length, 0);
+  // Un coda_dal nel futuro non allunga la fila: vale adesso. Con 300 turni davanti il prossimo cadrebbe dopo 12 ore.
+  const lunga = { ...oraPiena(), turni: Array.from({ length: 300 }, (_, i) => ADESSO + (10 + i * 2.4) * MIN) };
+  const [futuro] = await fila([lavoro({ coda: true, coda_dal: ADESSO + 5 * 60 * MIN })], lunga);
+  assert.match(futuro.json.errore, /la fila è troppo lunga/);
+  assert.equal(lunga.turni.length, 300);
+  const [normale] = await fila([lavoro({ coda: true, coda_dal: ADESSO + 99 * 60 * MIN })], oraPiena());
+  assert.equal(normale.json.tetto, true);
+  const [zero] = await fila([lavoro({ coda: true })], { giorno: oggiA, corse_oggi: 0, partenze: [] }, ADESSO, { ...CFG, TETTO_ORA: 0 });
+  assert.equal(zero.json.tetto, undefined);
+  assert.match(zero.json.errore, /tetto di 0 corse/);
+});
+
+test('coda: in prova non si fa la fila (la routine non parte comunque)', async () => {
+  const st = oraPiena();
+  const [r] = await fila([lavoro({ coda: true })], st, ADESSO, { ...CFG, MODALITA: 'prova' });
+  assert.equal(r.json.azione, 'prova');
+  assert.equal((st.turni || []).length, 0);
+});

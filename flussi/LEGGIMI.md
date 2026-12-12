@@ -292,6 +292,36 @@ Senza il segreto su Vercel il Pannello non manda niente e il compito resta in co
 se riempito, blocca il ritorno a quell'indirizzo soltanto. Ogni compito conta nel tetto di «Chiedi all'AD» (25 all'ora;
 il tetto di 40 al giorno l'ha tolto Nicola l'11/12/2026). Le prove: `test/28-compito-ufficio.test.mjs`.
 
+**La coda del tetto (12/12/2026, Nicola: «fai la coda per i compiti oltre il tetto»).** Prima il compito numero 26
+dell'ora tornava subito «errore: tetto di 25 corse in un'ora raggiunto: riprova più tardi», e Nicola doveva rimetterlo
+a mano. Ora aspetta il suo turno da solo:
+1. «Per l'AD» manda il lavoro con `coda: true`: il 28 sa aspettare.
+2. Oltre il tetto «Chiedi all'AD» non risponde con un errore secco ma con `{ tetto: true, turno }`. Il turno è l'ora in
+   cui un posto dell'ultima ora si libera per quel compito, dietro a quelli già in fila; si prenota nella memoria del
+   flusso (`turni`). Chi arriva dopo si mette dietro, anche se nel frattempo un posto si è liberato.
+3. «In coda?» manda al Pannello la nota `{ lavoro_id, in_coda: true, riparte_alle }`. La riga resta «in corso» con la
+   nota «In coda per il tetto delle corse…» e l'ora del turno.
+4. «Aspetta il suo turno» (nodo Wait) aspetta fino al turno più cinque secondi.
+5. «Dillo al Pannello: parte» chiede al Pannello se il compito è ancora aperto. Se Nicola l'ha fermato (200 con
+   «ignorato») o la riga non c'è più (409), il flusso finisce lì e la corsa non si spende. Se il Pannello non risponde,
+   il compito parte lo stesso.
+6. «Per l'AD» rifà la domanda col suo `turno`: «Chiedi all'AD» toglie la prenotazione e fa partire la routine.
+
+Le regole: due turni distano almeno 20 secondi; un turno non ripreso entro 10 minuti libera il posto; nessun compito
+resta in fila più di 12 ore (oltre torna in errore col motivo). Gli altri flussi del 90, che non mandano `coda`, ricevono
+l'errore di sempre ma rispettano la fila. Il Pannello conta il giro degli orfani dal turno, non dall'ultimo cambio
+(ad-mycity, `pannello/src/lib/ufficio/coda-tetto.ts`). Le prove: `test/chiedi-all-ad.test.mjs` e
+`test/28-compito-ufficio.test.mjs`, che fa camminare il 28 col codice vero del 90b. Le mutazioni:
+`node flussi/test/mutazioni-coda-tetto.mjs <copia del repo>`.
+
+**Ricaricarla.** Prima il Pannello (la richiesta di ad-mycity va unita e pubblicata su Vercel), poi il 90b, poi il 28:
+un 28 nuovo con un Pannello vecchio manda note che il Pannello rifiuta. Il 90b tiene `MODALITA`, routine e chiave del
+flusso vivo; il 28 tiene il webhook e il segreto. La memoria dei flussi (partenze e turni) non si tocca con un ricarico.
+```bash
+N8N_API_KEY=… node flussi/chiedi-all-ad/costruisci.mjs --ufficio --manda
+N8N_API_KEY=… node flussi/28-compito-ufficio/costruisci.mjs --manda
+```
+
 Dal 9/12/2026 il 28 riconosce anche i compiti con `fonte: "turno"`: sono quelli del 28b qui sotto. All'AD arriva
 la stessa istruzione, solo con la prima riga diversa («è il turno dei senior, non l'ha scritto Nicola a mano»).
 Dal 10/12/2026 lo stesso per `fonte: "sveglia"`, i compiti della sveglia dei senior (28c e 21): la prima riga dice
@@ -420,6 +450,8 @@ Dentro:
 - **tetti**: al massimo 25 corse in un'ora (la routine ne accetta 30: il resto è riserva); nessun tetto al giorno
   (Nicola, 11/12/2026: «Toglilo»): le corse di oggi si contano ancora, ma non fermano niente,
   contati nella memoria del flusso; una corsa che non parte non si conta;
+- **la coda del tetto** (12/12/2026): chi chiama con `coda: true` oltre il tetto riceve un turno invece dell'errore
+  (vedi il 28 qui sopra); chi non la manda riceve l'errore di sempre, ma conta anche i turni già prenotati;
 - fa partire la routine (`POST /v1/claude_code/routines/<id>/fire`) con dentro l'indirizzo di ritorno
   (`$execution.resumeUrl`), poi **aspetta** col nodo Wait al massimo 15 minuti la risposta dell'AD;
 - se un lavoro ha `non_mandare` (per esempio servono foto che non possono arrivare), non parte niente;

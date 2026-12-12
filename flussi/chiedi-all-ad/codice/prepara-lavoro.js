@@ -5,10 +5,15 @@
 //   - «memoria»: compito e dati uguali all'ultima volta per quel flusso → si ridà la risposta di allora;
 //   - «tetto»: TETTO_ORA partenze nell'ultima ora (la routine ne accetta 30) → errore. Nessun tetto al giorno:
 //     Nicola l'ha tolto l'11/12/2026 («Toglilo»); le corse di oggi si contano ancora, ma non fermano niente;
+//   - «coda» (12/12/2026, Nicola: «fai la coda per i compiti oltre il tetto»): chi chiama con `coda: true` (il 28) oltre
+//     il tetto non riceve un errore secco ma un TURNO, l'ora in cui un posto dell'ora si libera per lui dopo quelli già in
+//     fila. Il turno si prenota in memoria.turni, così chi arriva dopo si mette dietro. Quando torna, il lavoro porta il
+//     suo `turno`: la prenotazione si toglie e il lavoro parte se l'ora ha un posto. Chi chiama senza `coda` riceve
+//     l'errore di sempre, ma rispetta la fila: conta anche i turni prenotati;
 //   - «prova»: MODALITA = prova → la routine non parte, il flusso aspetta poco e torna senza risultato;
 //   - «parti»: MODALITA = vero → la corsa si conta e la routine parte.
-// La memoria del flusso tiene: il giorno, le corse di oggi, le partenze dell'ultima ora, l'ultima risposta
-// buona di ogni flusso.
+// La memoria del flusso tiene: il giorno, le corse di oggi, le partenze dell'ultima ora, i turni prenotati, l'ultima
+// risposta buona di ogni flusso.
 // Gli allegati (facoltativi, vedi «Allegati del lavoro»): nella richiesta vanno solo nome, tipo e indirizzo; il
 // contenuto esce in «righe», che il flusso salva nella tabella degli allegati prima di far partire la routine.
 // Un lavoro senza allegati diventa la stessa richiesta di prima, carattere per carattere.
@@ -21,6 +26,11 @@ const ora = Date.now();
 const giorno = new Date(ora).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
 const MAX_TESTO = 65536 - 512; // il limite della routine, con un margine
 const tettoOra = Math.max(0, Math.min(29, numero(cfg.TETTO_ORA, 25)));
+const ORA_MS = 3600000;
+const MAX_CODA_MS = 12 * ORA_MS; // un compito non resta in fila più di 12 ore: oltre, la fila è troppo lunga
+const SCADENZA_TURNO_MS = 10 * 60000; // un turno non ripreso entro 10 minuti (il 28 si è fermato) libera il posto
+const PASSO_TURNI_MS = 20000; // due turni distano almeno 20 secondi: due partenze nello stesso istante si pesterebbero
+const MAX_TURNI = 400; // 12 ore a 25 corse l'ora sono 300 turni: oltre è un guasto, non una fila
 const vero = testo(cfg.MODALITA).toLowerCase() === 'vero';
 
 // Un'impronta corta e stabile della richiesta (FNV-1a a 53 bit): serve solo a riconoscere «uguale a prima».
@@ -90,7 +100,12 @@ try { chiave = impronta(JSON.stringify(allegati.length ? componi((a) => ({ nome:
 
 const memoria = $getWorkflowStaticData('global');
 if (memoria.giorno !== giorno) { memoria.giorno = giorno; memoria.corse_oggi = 0; }
-memoria.partenze = (Array.isArray(memoria.partenze) ? memoria.partenze : []).filter((t) => ora - t < 3600000);
+memoria.partenze = (Array.isArray(memoria.partenze) ? memoria.partenze : []).filter((t) => ora - t < ORA_MS);
+// Il lavoro che torna dalla fila porta il suo turno: la sua prenotazione esce dal conto, qualunque cosa succeda dopo.
+const turnoMio = Number(voci[0] && voci[0].turno) > 0 ? Number(voci[0].turno) : 0;
+// La lista dei turni nasce col primo lavoro in fila: senza fila la memoria resta com'era prima della coda.
+const turni = (Array.isArray(memoria.turni) ? memoria.turni : []).filter((t) => Number.isFinite(t) && t > ora - SCADENZA_TURNO_MS && t !== turnoMio);
+if (Array.isArray(memoria.turni)) memoria.turni = turni;
 memoria.ultimo = memoria.ultimo && typeof memoria.ultimo === 'object' ? memoria.ultimo : {};
 
 const precedente = memoria.ultimo[flusso];
@@ -134,8 +149,25 @@ const segnaSpazio = () => { if (conRighe.segna) { memoria.allegati = [...(memori
 // In prova l'indirizzo di ritorno si mostra: chi prova può rispondere a mano al posto dell'AD.
 if (!vero) { segnaSpazio(); return esci({ azione: 'prova', flusso, chiave, caratteri: daMandare.length, rispondi_a: $execution.resumeUrl, ...conRighe }); }
 
-if (memoria.partenze.length >= tettoOra) {
-  return esci({ azione: 'errore', flusso, chiave, errore: `tetto di ${tettoOra} corse in un'ora raggiunto: riprova più tardi` });
+// Chi torna dalla fila guarda solo le partenze dell'ultima ora. Chi arriva adesso lascia il posto anche ai turni
+// prenotati: una partenza adesso resta nel conto per un'ora, e toglierebbe il posto a chi è già in fila.
+const pieno = turnoMio ? memoria.partenze.length >= tettoOra : memoria.partenze.length + turni.length >= tettoOra;
+if (pieno) {
+  const inCoda = voci[0] && voci[0].coda === true;
+  if (!inCoda || tettoOra < 1) return esci({ azione: 'errore', flusso, chiave, errore: `tetto di ${tettoOra} corse in un'ora raggiunto: riprova più tardi` });
+  // Il turno: il primo istante in cui, contando partenze e turni già dati, l'ultima ora ha un posto libero. Dopo
+  // l'ultimo turno già dato, così la fila resta in ordine e nessun turno di prima perde il suo posto.
+  const tutte = [...memoria.partenze, ...turni].sort((a, b) => a - b);
+  const posto = tutte.length >= tettoOra ? tutte[tutte.length - tettoOra] + ORA_MS : ora;
+  const ultimo = turni.length ? Math.max(...turni) + PASSO_TURNI_MS : 0;
+  const turno = Math.max(ora + 1000, posto, ultimo);
+  const dal = Number(voci[0].coda_dal) > 0 && Number(voci[0].coda_dal) <= ora ? Number(voci[0].coda_dal) : ora;
+  if (turno > dal + MAX_CODA_MS || turni.length >= MAX_TURNI) {
+    return esci({ azione: 'errore', flusso, chiave, errore: `tetto di ${tettoOra} corse in un'ora raggiunto, e la fila è troppo lunga: il turno arriverebbe dopo più di 12 ore di attesa. Ridallo più tardi` });
+  }
+  memoria.turni = [...turni, turno];
+  const alle = new Date(turno).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+  return esci({ azione: 'errore', flusso, chiave, tetto: true, turno, in_fila: memoria.turni.length, errore: `tetto di ${tettoOra} corse in un'ora raggiunto: in fila, il turno è alle ${alle}` });
 }
 memoria.corse_oggi = (memoria.corse_oggi || 0) + 1;
 memoria.partenze.push(ora);

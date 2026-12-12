@@ -184,3 +184,133 @@ test("la sveglia dei senior arriva all'AD detta come tale, con una prima riga su
   assert.equal(turno.job.dati.fonte, 'turno');
   assert.doesNotMatch(turno.job.compito, /sveglia dei senior/);
 });
+
+// ── La coda del tetto (12/12/2026, Nicola: «fai la coda per i compiti oltre il tetto») ─────────────────────────────────
+// Il 28 cammina davvero (percorri-flusso), e il sotto-flusso è il codice VERO di «Chiedi all'AD»: «Prepara il lavoro» con
+// la sua memoria, poi «Componi la risposta». La routine risponde subito «Fatto.» quando parte. Gli orari sono fermi.
+import { percorri } from './percorri-flusso.mjs';
+import { IN_CODA_28, NOTA_CODA_28, TURNO_28, NOTA_PARTE_28, PARTE_28 } from '../28-compito-ufficio/costruisci.mjs';
+
+const leggiAD = (n) => readFileSync(new URL(`../chiedi-all-ad/codice/${n}`, import.meta.url), 'utf8');
+const PREPARA_AD = leggiAD('prepara-lavoro.js');
+const COMPONI_AD = leggiAD('componi-risposta.js');
+const CFG_AD = { MODALITA: 'vero', ROUTINE_ID: 'trig_x', TETTO_ORA: 25, ATTESA_MINUTI: 30, PROVA_ATTESA_MINUTI: 2 };
+const ADESSO = Date.parse('2026-12-12T00:30:00Z');
+const MIN = 60000;
+const RITORNO = 'https://ad-mycity.vercel.app/api/ufficio/compito/esito';
+const giornoAD = new Date(ADESSO).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+
+/** Il 90b finto con il codice vero: ogni chiamata legge e scrive la stessa memoria, come il flusso vero. */
+function novantab(statico) {
+  const corse = [];
+  const fai = async (input, { adesso }) => {
+    const [prep] = await eseguiCodice(PREPARA_AD, { nodi: { Config: [{ json: CFG_AD }], 'Da un altro flusso': input }, statico, adesso });
+    corse.push(prep.json.azione);
+    const risposta = prep.json.azione === 'parti' ? [{ json: { headers: {}, body: { ok: true, risultato: 'Fatto.', avvisi: [] } } }] : [prep];
+    const nodi = { 'Prepara il lavoro': [prep], ...(prep.json.azione === 'parti' ? { 'Aspetta la risposta': [{ json: {} }] } : {}) };
+    return eseguiCodice(COMPONI_AD, { input: risposta, nodi, statico, adesso });
+  };
+  return { fai, corse };
+}
+
+async function compitoOltreIlTetto({ parte = () => ({ statusCode: 200, body: { ok: true, stato: 'in_corso' } }) } = {}) {
+  const w = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+  // L'ora è piena: 25 partenze, la più vecchia 50 minuti fa.
+  const statico = { giorno: giornoAD, corse_oggi: 25, partenze: Array.from({ length: 25 }, (_, i) => ADESSO - (50 - i) * MIN) };
+  const ad = novantab(statico);
+  const c = (await controlla_(corpo()));
+  const giro = await percorri(w, {
+    da: 'Rispondi: preso',
+    uscite: { 'Controlla il compito': [{ json: c }], 'Rispondi: preso': [{ json: {} }] },
+    sottoflusso: ad.fai,
+    adesso: ADESSO,
+    rispondi: (ch) => (ch.nodo === NOTA_PARTE_28 ? parte(ch) : { statusCode: 200, body: { ok: true } }),
+  });
+  return { giro, statico, corse: ad.corse };
+}
+
+test('coda: il compito oltre il tetto non torna in errore; il Pannello sa che è in fila, il 28 aspetta il turno e poi parte', async () => {
+  const { giro, statico, corse } = await compitoOltreIlTetto();
+  assert.equal(giro.errore, null);
+  assert.deepEqual(corse, ['errore', 'parti'], 'prima in fila, poi parte al suo turno');
+  const [notaCoda, notaParte, finale] = giro.chiamate;
+  assert.equal(giro.chiamate.length, 3);
+  assert.deepEqual([notaCoda.nodo, notaCoda.url, notaCoda.corpo], [NOTA_CODA_28, RITORNO, { lavoro_id: ID, in_coda: true, riparte_alle: new Date(ADESSO + 10 * MIN).toISOString() }]);
+  assert.deepEqual(giro.attese, [{ nodo: TURNO_28, secondi: 10 * 60 + 5 }], 'aspetta fino al turno, più cinque secondi');
+  assert.deepEqual([notaParte.nodo, notaParte.url, notaParte.corpo], [NOTA_PARTE_28, RITORNO, { lavoro_id: ID, parte: true }]);
+  assert.deepEqual([finale.nodo, finale.url, finale.corpo], ['Rimanda al Pannello', RITORNO, { lavoro_id: ID, ok: true, risultato: 'Fatto.', avvisi: [], errore: null }]);
+  assert.deepEqual(statico.turni, [], 'al turno la prenotazione si libera');
+  assert.ok(statico.partenze.includes(ADESSO + (10 * 60 + 5) * 1000), 'la corsa parte al turno e si conta allora');
+});
+
+test('coda: se Nicola ha fermato il compito mentre era in fila, o la riga non c\'è più, al turno l\'AD non parte', async () => {
+  for (const parte of [() => ({ statusCode: 200, body: { ok: true, ignorato: true } }), () => ({ statusCode: 409, body: { ok: false } }), () => ({ statusCode: 200, body: '{"ok":true,"ignorato":true}' })]) {
+    const { giro, corse } = await compitoOltreIlTetto({ parte });
+    assert.equal(giro.errore, null);
+    assert.deepEqual(corse, ['errore'], `${JSON.stringify(parte())}: la corsa non si spende`);
+    assert.equal(giro.eseguiti.at(-1), PARTE_28, 'il giro finisce lì');
+    assert.ok(!giro.chiamate.some((ch) => ch.nodo === 'Rimanda al Pannello'));
+  }
+});
+
+test('coda: se al turno il Pannello non risponde (guasto o 500), il compito parte lo stesso', async () => {
+  for (const parte of [() => ({ error: { message: 'ECONNRESET' } }), () => ({ statusCode: 500, body: { ok: false } }), () => ({ statusCode: 503, body: 'giù' })]) {
+    const { giro, corse } = await compitoOltreIlTetto({ parte });
+    assert.equal(giro.errore, null);
+    assert.deepEqual(corse, ['errore', 'parti'], JSON.stringify(parte()));
+  }
+});
+
+test('coda: oltre 12 ore di fila il compito torna in errore col motivo, e non resta una prenotazione', async () => {
+  const w = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+  // Trecento turni già dati: il prossimo arriverebbe dopo più di 12 ore.
+  const statico = { giorno: giornoAD, corse_oggi: 25, partenze: Array.from({ length: 25 }, (_, i) => ADESSO - (50 - i) * MIN), turni: Array.from({ length: 300 }, (_, i) => ADESSO + (10 + i * 2.4) * MIN) };
+  const ad = novantab(statico);
+  const giro = await percorri(w, { da: 'Rispondi: preso', uscite: { 'Controlla il compito': [{ json: await controlla_(corpo()) }], 'Rispondi: preso': [{ json: {} }] }, sottoflusso: ad.fai, adesso: ADESSO });
+  assert.equal(giro.chiamate.length, 1);
+  assert.equal(giro.chiamate[0].nodo, 'Rimanda al Pannello');
+  assert.equal(giro.chiamate[0].corpo.ok, false);
+  assert.match(giro.chiamate[0].corpo.errore, /la fila è troppo lunga/);
+  assert.equal(statico.turni.length, 300);
+});
+
+test('coda: «Per l\'AD» dice che sa aspettare, e al ritorno dalla fila porta il turno e l\'ora di entrata', async () => {
+  const PER = leggi('per-l-ad.js');
+  const c = await controlla_(corpo());
+  const [primo] = await eseguiCodice(PER, { nodi: { 'Controlla il compito': [{ json: c }] } });
+  assert.deepEqual(primo.json, { ...c.job, coda: true });
+  const [ritorno] = await eseguiCodice(PER, { nodi: { 'Controlla il compito': [{ json: c }], "Componi l'esito": [{ json: { in_coda: true, turno: ADESSO, coda_dal: ADESSO - MIN } }] } });
+  assert.deepEqual(ritorno.json, { ...c.job, coda: true, turno: ADESSO, coda_dal: ADESSO - MIN });
+  // Un esito finale (non in fila) non porta turni.
+  const [finale] = await eseguiCodice(PER, { nodi: { 'Controlla il compito': [{ json: c }], "Componi l'esito": [{ json: { ritorno: RITORNO, corpo: {} } }] } });
+  assert.equal(finale.json.turno, undefined);
+});
+
+test('coda: i controlli se ne accorgono se la coda è collegata male o le note vanno altrove', () => {
+  const buono = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+  assert.deepEqual(controlla(buono), []);
+  const casi = [
+    [(w) => { w.nodes.find((n) => n.name === NOTA_CODA_28).parameters.url = 'https://altrove.test/x'; }, /nota «in coda»/],
+    [(w) => { w.nodes.find((n) => n.name === NOTA_PARTE_28).credentials = { httpHeaderAuth: { id: 'altra' } }; }, /nota «parte»/],
+    [(w) => { delete w.nodes.find((n) => n.name === NOTA_PARTE_28).parameters.options.response; }, /codice della risposta/],
+    [(w) => { w.nodes.find((n) => n.name === TURNO_28).parameters.amount = 60; }, /non aspetta il suo turno/],
+    [(w) => { w.connections[PARTE_28].main[1] = [{ node: "Per l'AD", type: 'main', index: 0 }]; }, /fermato o sparito/],
+    [(w) => { w.connections[IN_CODA_28].main[0] = [{ node: "Per l'AD", type: 'main', index: 0 }]; }, /collegata male/],
+  ];
+  for (const [rompi, motivo] of casi) {
+    const w = costruisci({ segreto: 's', errorWorkflow: 'id99' });
+    rompi(w);
+    assert.ok(controlla(w).some((p) => motivo.test(p)), String(motivo));
+  }
+});
+
+test('coda: l\'ora di entrata in fila resta quella del primo giro, così la fila non supera le 12 ore', async () => {
+  const c = await controlla_(corpo());
+  const r = { ok: false, tetto: true, turno: ADESSO + 30 * MIN, errore: 'tetto' };
+  const [primo] = await eseguiCodice(ESITO, { nodi: { 'Controlla il compito': [{ json: c }], "Per l'AD": [{ json: { ...c.job, coda: true } }] }, input: [{ json: r }], adesso: ADESSO });
+  assert.equal(primo.json.coda_dal, ADESSO);
+  // Secondo giro, tre ore dopo: «Per l'AD» porta l'ora del primo giro, e l'esito la tiene.
+  const [secondo] = await eseguiCodice(ESITO, { nodi: { 'Controlla il compito': [{ json: c }], "Per l'AD": [{ json: { ...c.job, coda: true, turno: ADESSO, coda_dal: ADESSO } }] }, input: [{ json: { ...r, turno: ADESSO + 4 * 60 * MIN } }], adesso: ADESSO + 3 * 60 * MIN });
+  assert.equal(secondo.json.coda_dal, ADESSO);
+  assert.equal(secondo.json.aspetta_secondi, 60 * 60 + 5);
+});

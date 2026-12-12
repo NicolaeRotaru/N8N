@@ -179,7 +179,7 @@ export function costruisci({ routine, chiave, vero = false, webhookId, errori, t
       '',
       '**Riceve** uno o più lavori `{ flusso, compito, dati, schema }`. Più lavori = una corsa sola. **Restituisce** un elemento per lavoro: `{ ok, flusso, risultato, avvisi, errore, dalla_memoria, prova }`.',
       '',
-      '**Regole.** Al massimo TETTO_ORA corse in un\'ora (la routine ne accetta 30); nessun tetto al giorno (tolto da Nicola l\'11/12/2026). Se compito e dati sono uguali all\'ultima volta, ridà la risposta di allora senza far partire la routine. Aspetta al massimo ATTESA_MINUTI.',
+      '**Regole.** Al massimo TETTO_ORA corse in un\'ora (la routine ne accetta 30); nessun tetto al giorno (tolto da Nicola l\'11/12/2026). Chi lo chiama con `coda: true` (il 28) oltre il tetto riceve un turno invece dell\'errore, e aspetta in fila (12/12/2026). Se compito e dati sono uguali all\'ultima volta, ridà la risposta di allora senza far partire la routine. Aspetta al massimo ATTESA_MINUTI.',
       '',
       '**MODALITA = prova**: la routine non parte; il flusso aspetta PROVA_ATTESA_MINUTI e torna con `prova = true`.',
       '',

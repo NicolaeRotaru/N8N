@@ -24,6 +24,17 @@ export const NOME_28 = "28 · Compito dall'Ufficio";
 // Il ritorno che riprova dopo tre minuti se il primo cade (9/12/2026).
 export const ASPETTA_28 = 'Aspetta 3 minuti e riprova';
 export const RIPROVA_28 = 'Rimanda di nuovo al Pannello';
+// La coda del tetto (12/12/2026, Nicola: «fai la coda per i compiti oltre il tetto»): oltre le corse dell'ora il compito
+// non torna in errore. Il Pannello riceve la nota «in coda», il flusso aspetta il turno, dice «parte» e rifà la domanda.
+export const IN_CODA_28 = 'In coda?';
+export const NOTA_CODA_28 = 'Dillo al Pannello: in coda';
+export const TURNO_28 = 'Aspetta il suo turno';
+export const NOTA_PARTE_28 = 'Dillo al Pannello: parte';
+export const SI_PARTE_28 = 'Si parte?';
+export const PARTE_28 = 'Parte?';
+const ATTESA_TURNO = "={{ $(\"Componi l'esito\").first().json.aspetta_secondi }}";
+const RITORNO_PARTE = "={{ $(\"Componi l'esito\").first().json.ritorno }}";
+const CORPO_PARTE = "={{ JSON.stringify({ lavoro_id: $(\"Componi l'esito\").first().json.corpo.lavoro_id, parte: true }) }}";
 const RITORNO_DI_NUOVO = "={{ $(\"Componi l'esito\").first().json.ritorno }}";
 const CORPO_DI_NUOVO = "={{ JSON.stringify($(\"Componi l'esito\").first().json.corpo) }}";
 export const PERCORSO_WEBHOOK_28 = 'mycity-compito-ufficio';
@@ -67,13 +78,30 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
     { id: randomUUID(), name: 'Valido?', type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(3), parameters: condizione('={{ $json.valido === true }}') },
     rispondi('Rifiuta', '={{ JSON.stringify({ ok: false, errore: $json.motivo }) }}', 400, pos(4, 1)),
     rispondi('Rispondi: preso', "={{ JSON.stringify({ ok: true, lavoro_id: $('Controlla il compito').first().json.lavoro_id }) }}", 202, pos(4)),
-    { id: randomUUID(), name: "Per l'AD", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(5),
-      parameters: { jsCode: "// Un solo lavoro per «Chiedi all'AD»: { flusso, compito, dati, schema }.\nreturn [{ json: $('Controlla il compito').first().json.job }];" } },
+    { id: randomUUID(), name: "Per l'AD", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(5), parameters: { jsCode: codice('per-l-ad.js') } },
     { id: randomUUID(), name: "Chiedi all'AD", type: 'n8n-nodes-base.executeWorkflow', typeVersion: 1.3, position: pos(6), onError: 'continueRegularOutput', alwaysOutputData: true,
       parameters: { source: 'database', workflowId: { __rl: true, mode: 'id', value: chiedi.id, cachedResultName: chiedi.nome },
         workflowInputs: { mappingMode: 'defineBelow', value: {}, matchingColumns: [], schema: [], attemptToConvertTypes: false, convertFieldsToString: true },
         mode: 'once', options: { waitForSubWorkflow: true } } },
     { id: randomUUID(), name: "Componi l'esito", type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(7), parameters: { jsCode: codice('componi-esito.js') } },
+    { id: randomUUID(), name: IN_CODA_28, type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(8, -1), parameters: condizione('={{ $json.in_coda === true }}') },
+    // La nota «in coda»: stesso indirizzo controllato e stesso segreto del ritorno. Se cade, il compito aspetta lo stesso:
+    // il Pannello lo mostra «ci sta lavorando», e la nota «parte» al turno rimette le cose a posto.
+    { id: randomUUID(), name: NOTA_CODA_28, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(9, -2), retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,
+      onError: 'continueRegularOutput',
+      parameters: { method: 'POST', url: '={{ $json.ritorno }}', authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
+        sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.corpo) }}', options: { timeout: 20000 } },
+      credentials: cred },
+    { id: randomUUID(), name: TURNO_28, type: 'n8n-nodes-base.wait', typeVersion: 1.1, position: pos(10, -2), webhookId: randomUUID(),
+      parameters: { amount: ATTESA_TURNO, unit: 'seconds' } },
+    // Al turno, prima di spendere la corsa: il compito è ancora aperto? Il codice e il corpo della risposta passano a «Si parte?».
+    { id: randomUUID(), name: NOTA_PARTE_28, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(11, -2), retryOnFail: true, maxTries: 3, waitBetweenTries: 5000,
+      onError: 'continueRegularOutput',
+      parameters: { method: 'POST', url: RITORNO_PARTE, authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
+        sendBody: true, specifyBody: 'json', jsonBody: CORPO_PARTE, options: { response: { response: { fullResponse: true, neverError: true } }, timeout: 20000 } },
+      credentials: cred },
+    { id: randomUUID(), name: SI_PARTE_28, type: 'n8n-nodes-base.code', typeVersion: 2, position: pos(12, -2), parameters: { jsCode: codice('si-parte.js') } },
+    { id: randomUUID(), name: PARTE_28, type: 'n8n-nodes-base.if', typeVersion: 2.3, position: pos(13, -2), parameters: condizione('={{ $json.parte === true }}') },
     // Se il ritorno cade (il 9/12 alle 20:07 un guasto di rete: l'AD aveva risposto e la risposta si è persa), non si
     // ferma: va sull'uscita d'errore, aspetta tre minuti e riprova. Solo se cade anche lì l'errore va al 99.
     { id: randomUUID(), name: 'Rimanda al Pannello', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos(8), retryOnFail: true, maxTries: 5, waitBetweenTries: 5000,
@@ -96,11 +124,18 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
   vai('Rispondi: preso', "Per l'AD");
   vai("Per l'AD", "Chiedi all'AD");
   vai("Chiedi all'AD", "Componi l'esito");
-  vai("Componi l'esito", 'Rimanda al Pannello');
+  vai("Componi l'esito", IN_CODA_28);
+  vai(IN_CODA_28, NOTA_CODA_28, 'Rimanda al Pannello');
+  vai(NOTA_CODA_28, TURNO_28);
+  vai(TURNO_28, NOTA_PARTE_28);
+  vai(NOTA_PARTE_28, SI_PARTE_28);
+  vai(SI_PARTE_28, PARTE_28);
+  // Il giro torna a «Per l'AD» solo se il compito è ancora aperto; fermato o sparito, il flusso finisce lì.
+  vai(PARTE_28, "Per l'AD", null);
   vai('Rimanda al Pannello', null, ASPETTA_28);
   vai(ASPETTA_28, RIPROVA_28);
   nodi.push({ id: randomUUID(), name: 'Nota · Leggimi', type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [0, -560],
-    parameters: { width: 760, height: 320, content: [
+    parameters: { width: 760, height: 400, content: [
       "## 28 · Compito dall'Ufficio",
       '',
       `**Cosa fa.** Riceve dal Pannello un compito dato dall'ufficio, risponde subito «preso», lo fa fare all'AD con «${chiedi.nome}» (piano Max) e rimanda la risposta al Pannello.`,
@@ -109,7 +144,9 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
       '',
       "**Per accenderlo.** Credenziale «MyCity - Segreto compiti dell'Ufficio» (Header Auth, nome x-mycity-segreto) con lo stesso valore di N8N_COMPITI_SEGRETO su Vercel (almeno 24 caratteri). Poi accendi il flusso.",
       '',
-      '**Conta.** Ogni compito è una corsa della routine: 40 al giorno e 25 all\'ora. Sul 90b il tetto è solo dell\'Ufficio; sul 90 è condiviso con gli altri flussi.',
+      '**Conta.** Ogni compito è una corsa della routine: 25 all\'ora, nessun tetto al giorno. Sul 90b il tetto è solo dell\'Ufficio; sul 90 è condiviso con gli altri flussi.',
+      '',
+      '**La coda del tetto (12/12/2026).** Oltre le 25 corse dell\'ora il compito non torna in errore. «Chiedi all\'AD» gli dà un turno, il Pannello lo mostra «in coda» con l\'ora, e il flusso aspetta. Al turno chiede al Pannello se il compito è ancora aperto: se Nicola l\'ha fermato, la corsa non si spende.',
       '',
       '**Generato** da `N8N/flussi/28-compito-ufficio/costruisci.mjs`.',
     ].join('\n') } });
@@ -117,7 +154,7 @@ export function costruisci({ errorWorkflow, segreto, webhookId, chiedi = AD } = 
 }
 
 export function controlla(w) {
-  const problemi = controllaBase(w, { scrittureAmmesse: ['Rimanda al Pannello', RIPROVA_28] });
+  const problemi = controllaBase(w, { scrittureAmmesse: ['Rimanda al Pannello', RIPROVA_28, NOTA_CODA_28, NOTA_PARTE_28] });
   const webhook = w.nodes.find((n) => n.type === 'n8n-nodes-base.webhook');
   if (!webhook || webhook.parameters.authentication !== 'headerAuth') problemi.push('il webhook non chiede il segreto');
   const ritorno = w.nodes.find((n) => n.name === 'Rimanda al Pannello');
@@ -128,6 +165,21 @@ export function controlla(w) {
   if (!riprova || riprova.parameters.url !== RITORNO_DI_NUOVO || riprova.parameters.jsonBody !== CORPO_DI_NUOVO) problemi.push('la seconda prova del ritorno non va all\'indirizzo controllato');
   if (riprova && riprova.credentials?.httpHeaderAuth?.id !== webhook?.credentials?.httpHeaderAuth?.id) problemi.push('la seconda prova del ritorno non porta lo stesso segreto del webhook');
   if (ritorno?.onError !== 'continueErrorOutput' || w.connections['Rimanda al Pannello']?.main?.[1]?.[0]?.node !== ASPETTA_28) problemi.push('se il ritorno cade non si riprova');
+  // La coda del tetto: le due note vanno all'indirizzo controllato col segreto del webhook, l'attesa è quella del turno,
+  // e il giro torna a «Per l'AD» solo dopo aver chiesto al Pannello se il compito è ancora aperto.
+  const segretoDi = (n) => n?.credentials?.httpHeaderAuth?.id;
+  const notaCoda = w.nodes.find((n) => n.name === NOTA_CODA_28);
+  if (!notaCoda || notaCoda.parameters.url !== '={{ $json.ritorno }}' || segretoDi(notaCoda) !== segretoDi(webhook)) problemi.push('la nota «in coda» non va all\'indirizzo controllato col segreto del webhook');
+  const notaParte = w.nodes.find((n) => n.name === NOTA_PARTE_28);
+  if (!notaParte || notaParte.parameters.url !== RITORNO_PARTE || notaParte.parameters.jsonBody !== CORPO_PARTE || segretoDi(notaParte) !== segretoDi(webhook)) problemi.push('la nota «parte» non va all\'indirizzo controllato col segreto del webhook');
+  const rispostaParte = notaParte?.parameters?.options?.response?.response || {};
+  if (rispostaParte.fullResponse !== true || rispostaParte.neverError !== true || notaParte?.onError !== 'continueRegularOutput') problemi.push('la nota «parte» non passa il codice della risposta a «Si parte?»');
+  const turno = w.nodes.find((n) => n.name === TURNO_28);
+  if (!turno || turno.type !== 'n8n-nodes-base.wait' || turno.parameters.amount !== ATTESA_TURNO || turno.parameters.unit !== 'seconds') problemi.push('il compito in coda non aspetta il suo turno');
+  const verso = (da, uscita = 0) => w.connections[da]?.main?.[uscita]?.map((x) => x.node) || [];
+  const giro = [["Componi l'esito", 0, IN_CODA_28], [IN_CODA_28, 0, NOTA_CODA_28], [IN_CODA_28, 1, 'Rimanda al Pannello'], [NOTA_CODA_28, 0, TURNO_28], [TURNO_28, 0, NOTA_PARTE_28], [NOTA_PARTE_28, 0, SI_PARTE_28], [SI_PARTE_28, 0, PARTE_28], [PARTE_28, 0, "Per l'AD"]];
+  for (const [da, uscita, a] of giro) if (verso(da, uscita).join() !== a) problemi.push(`la coda del tetto è collegata male: «${da}» non porta a «${a}»`);
+  if (verso(PARTE_28, 1).length) problemi.push('un compito fermato o sparito rifà lo stesso la domanda all\'AD');
   // Il nodo deve sapere quale flusso chiamare: senza id partirebbe nel vuoto (collaudo dell'8/12).
   const chiedi = w.nodes.find((n) => n.name === "Chiedi all'AD");
   if (!chiedi || !/^[A-Za-z0-9]{8,}$/.test(String(chiedi.parameters?.workflowId?.value ?? ''))) problemi.push('il nodo «Chiedi all\'AD» non sa quale flusso chiamare');
